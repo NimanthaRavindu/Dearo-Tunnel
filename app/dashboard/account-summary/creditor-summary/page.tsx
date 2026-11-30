@@ -6,7 +6,6 @@ import { Calendar, CreditCard, Building2, Loader2, Search, Download, Phone, Car,
 const fmt = (n: number) => `LKR ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const numeric = (v: any) => Number(v ?? 0) || 0;
 
-// ✅ MONA SHAPE EKAKIN AWATH ARRAY EKA HOYANA PARSER EKA
 const parseAny = (r: any): any[] => {
   if (!r) return [];
   if (Array.isArray(r)) return r;
@@ -15,7 +14,6 @@ const parseAny = (r: any): any[] => {
   if (Array.isArray(r?.branches)) return r.branches;
   if (Array.isArray(r?.result)) return r.result;
   if (Array.isArray(r?.branch)) return r.branch;
-  // nested: { data: { branches: [...] } } wage
   if (r?.data && typeof r.data === "object") {
     if (Array.isArray(r.data.branches)) return r.data.branches;
     if (Array.isArray(r.data.data)) return r.data.data;
@@ -35,7 +33,6 @@ const fetchCreditsByBranch = async (branchId: string): Promise<any[]> => {
 };
 
 const fetchBranches = async (): Promise<any[]> => {
-  // ✅ Day Summary / wena page wala wada karana okkoma endpoint try karanawa
   const urls = [`/api/branch`, `/api/branches`, `/api/branch/list`, `/api/branches/list`];
   for (const u of urls) {
     try {
@@ -66,7 +63,6 @@ export default function CreditorSummaryPage() {
     setDebug("");
     try {
       const bData = await fetchBranches();
-      // ✅ Branch eke id / name mona field ekakin awath gannawa
       let branchList: any[] = bData.map((b: any) => ({
         id: String(b.id ?? b.branch_id ?? b.branchId ?? b.branchID ?? b.code ?? b.branch_code ?? ""),
         branch_name: b.branchName || b.bName || b.branch_name || b.name || b.branch || b.title || `Branch ${b.id ?? b.branch_id}`,
@@ -74,15 +70,12 @@ export default function CreditorSummaryPage() {
       branchList = Array.from(new Map(branchList.map((b: any) => [String(b.id), b])).values());
       setBranches(branchList);
 
-      if (branchList.length === 0) {
-        setDebug("Branch list eka empty! F12 > Console eke BRANCH API kiyala thiyena eka screenshot ekak ewanna. /api/branch eken enne monada kiyala balanna ona.");
-        setCredits([]);
-        return;
-      }
-
-      const ids = branchList.map((b: any) => String(b.id)).filter(Boolean);
       const getName = (id: any) => branchList.find((x: any) => String(x.id) === String(id))?.branch_name || `Branch ${id}`;
 
+      // STEP 1 - /api/branch eken ena id walin
+      let all: any[] = [];
+      const seen = new Set<string>();
+      const ids = branchList.map((b: any) => String(b.id)).filter(Boolean);
       const chunks = await Promise.all(ids.map(async (id) => {
         const rows = await fetchCreditsByBranch(id);
         return rows.map((r: any) => ({
@@ -96,13 +89,41 @@ export default function CreditorSummaryPage() {
           _promise: String(r.promise_date || "").slice(0, 10),
         }));
       }));
-      const seen = new Set<string>(); const all: any[] = [];
       chunks.flat().forEach((r: any) => {
         const k = r.id ? `id:${String(r.id)}` : `nob:${r._branchId}|${r.bill_number}|${r._credit}|${r.customer_name}`;
         if (seen.has(k)) return; seen.add(k); all.push(r);
       });
+
+      // STEP 2 - Data awe nathnam, branch id 1-20 okkoma try karanawa
+      if (all.length === 0) {
+        console.log("No credits from /api/branch ids, trying 1-20...");
+        const tryIds = ["1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20"];
+        const chunks2 = await Promise.all(tryIds.map(async (id) => {
+          const rows = await fetchCreditsByBranch(id);
+          return rows.map((r: any) => ({
+            ...r,
+            _branchId: String(r.branch_id ?? r.branchId ?? id),
+            _branchName: getName(String(r.branch_id ?? r.branchId ?? id)),
+            _credit: numeric(r.credit_amount),
+            _total: numeric(r.total_amount) > 0 ? numeric(r.total_amount) : numeric(r.credit_amount),
+            _paid: numeric(r.paid_amount),
+            _date: String(r.created_date || r.date || r.created_at || "").slice(0, 10),
+            _promise: String(r.promise_date || "").slice(0, 10),
+          }));
+        }));
+        chunks2.flat().forEach((r: any) => {
+          const k = r.id ? `id:${String(r.id)}` : `nob:${r._branchId}|${r.bill_number}|${r._credit}|${r.customer_name}`;
+          if (seen.has(k)) return; seen.add(k); all.push(r);
+        });
+        if (all.length > 0) {
+          const foundIds = Array.from(new Set(all.map((r: any) => String(r._branchId))));
+          const extra = foundIds.filter(fid => !branchList.some((b: any) => String(b.id) === fid)).map(fid => ({ id: fid, branch_name: `Branch ${fid}` }));
+          if (extra.length > 0) setBranches([...branchList, ...extra]);
+        }
+      }
+
       setCredits(all);
-      if (all.length === 0) setDebug(`Branch ${branchList.length}k hoyagatta, habai /api/sales_credits eken data awe naa. F12 > Console eke CREDITS kiyala thiyena eka balanna.`);
+      if (all.length === 0) setDebug(`Branch ${branchList.length}k + 1-20 try kala, habai /api/sales_credits eken data awe naa. Day Summary eke code eka ewanna.`);
       setAllDates(Array.from(new Set(all.map((r: any) => r._date).filter(Boolean))).sort().reverse().slice(0, 30));
     } finally { setIsLoading(false); }
   }, []);
