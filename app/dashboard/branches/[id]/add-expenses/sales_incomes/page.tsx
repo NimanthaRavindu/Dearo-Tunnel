@@ -144,7 +144,8 @@ function SalesIncomesContent() {
   }, [formData.unit_price, formData.quantity]);
   const calculatedPaid = useMemo(() => Number(formData.paid || 0), [formData.paid]);
   const calculatedCredit = useMemo(() => Number(formData.credit || 0), [formData.credit]);
-  const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid - calculatedCredit), [calculatedAmount, calculatedPaid, calculatedCredit]);
+
+  const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid), [calculatedAmount, calculatedPaid]);
   const calculatedPayable = useMemo(() => calculatedPaid + calculatedCredit, [calculatedPaid, calculatedCredit]);
 
   const filteredIncomes = incomes.filter((item) => {
@@ -214,13 +215,11 @@ function SalesIncomesContent() {
       return true;
     });
     if (matched.length === 0) return Number(item.credit || 0);
-    // Duplicate credit ekak thibboth 1 parak witharak gannawa - ID eken + Bill+Amount+Customer+Date eken dedup
     const seen = new Set<string>();
     return matched.reduce((t, c) => {
       const key = c.id != null && c.id !== ""
         ? `id:${String(c.id)}`
         : `nob:${billNo}|${c.credit_amount}|${c.customer_name}|${c.created_date}`;
-      // Ekama credit_amount + customer + date thiyena 2weni row eka duplicate - skip
       const dupKey = `${billNo}|${c.credit_amount}|${String(c.customer_name || "").toLowerCase()}|${String(c.created_date || "").slice(0, 10)}`;
       if (seen.has(key) || seen.has(`dup:${dupKey}`)) return t;
       seen.add(key);
@@ -253,12 +252,12 @@ function SalesIncomesContent() {
   const matchedCreditTotal = useMemo(() => filteredIncomes.reduce((t, item) => t + getCreditAmountForItem(item), 0), [filteredIncomes, credits]);
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c) => t + Number(c.credit_amount || 0), 0), [orphanCredits]);
 
-  // ✅ FIX 3 - Totals okkoma getAmountForItem walin - Amount = Unit x Qty
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   const totalPaid = filteredIncomes.reduce((total, item) => total + Number(item.paid ?? 0), 0);
   const totalCreditTop = creditTotal;
   const totalAmount = totalPaid + totalCreditTop;
-  const totalDiscount = Math.max(0, totalAmountRaw - totalPaid );
+  
+  const totalDiscount = Math.max(0, totalAmountRaw - totalPaid);
 
   const getCreditStatus = (promiseDate: string) => {
     const d = (promiseDate || "").slice(0, 10);
@@ -301,7 +300,8 @@ function SalesIncomesContent() {
     const creditRec = getCreditByBill(billNo, item);
     const creditAmt = getCreditAmountForItem(item);
     const amt = getAmountForItem(item);
-    const discountVal = Math.max(0, amt - Number(item.paid || 0) - creditAmt);
+    
+    const discountVal = Math.max(0, amt - Number(item.paid || 0));
     setEditingRowId(String(item.id));
     setRowEditData({
       bill_number: billNo,
@@ -336,6 +336,12 @@ function SalesIncomesContent() {
         const qty = Number(name === "quantity" ? value : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
       }
+
+      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
+        const amt = Number(next.amount) || 0;
+        const paid = Number(name === "paid" ? value : prev.paid) || 0;
+        next.discount = String(Math.max(0, amt - paid));
+      }
       return next;
     });
     setErrorMessage("");
@@ -348,6 +354,12 @@ function SalesIncomesContent() {
         const up = Number(name === "unit_price" ? v : prev.unit_price) || 0;
         const qty = Number(name === "quantity" ? v : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
+      }
+      
+      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
+        const amt = Number(next.amount) || 0;
+        const paid = Number(name === "paid" ? v : prev.paid) || 0;
+        next.discount = String(Math.max(0, amt - paid));
       }
       return next;
     });
@@ -372,13 +384,14 @@ function SalesIncomesContent() {
     const amount = Number(rowEditData.amount);
     const paid = Number(rowEditData.paid);
     const credit = Number(rowEditData.credit);
-    const discount = Math.max(0, amount - paid - credit);
+    
+    const discount = Math.max(0, amount - paid);
 
     if (!name || !rowEditData.date || !rowEditData.unit_price || !rowEditData.quantity) {
       setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return;
     }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
-    if (paid + credit > amount) { setErrorMessage("Paid + Credit cannot be greater than Amount."); return; }
+    if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
     if (credit > 0 && !rowEditData.customer_name.trim()) {
       setErrorMessage("Credit > 0 nam Customer Name eka danna ona."); return;
     }
@@ -467,7 +480,7 @@ function SalesIncomesContent() {
       bill_number: formData.bill_number.trim() || "",
       product_name: formData.name.trim(),
       date: formData.date,
-      total_amount: String(calculatedPayable),
+      total_amount: String(calculatedAmount),
       paid_amount: String(calculatedPaid),
       credit_amount: String(calculatedCredit),
       quantity: formData.quantity,
@@ -492,7 +505,7 @@ function SalesIncomesContent() {
       setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return;
     }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
-    if (paid + credit > amount) { setErrorMessage("Paid + Credit cannot be greater than Amount."); return; }
+    if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
 
     try {
       setIsSubmitting(true); setErrorMessage("");
@@ -608,12 +621,12 @@ function SalesIncomesContent() {
               <NoSpinnerInput name="paid" value={formData.paid} onChange={(v) => handleNumberChange("paid", v)} placeholder="0.00" className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-200 focus:border-red-500/60 focus:outline-none transition-colors" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><CreditCard size={12} />Credit (LKR) - Nayata Ganna Mudala</label>
+              <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><CreditCard size={12} />Credit (LKR) - MANUAL</label>
               <NoSpinnerInput name="credit" value={formData.credit} onChange={(v) => handleNumberChange("credit", v)} placeholder="Ex: 25000.00" className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/40 rounded-xl text-amber-400 font-black focus:border-amber-500 focus:outline-none transition-colors" />
               <button type="button" onClick={handleAutoCredit} className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2">Auto Fill: Amount - Paid = LKR {(Math.max(0, calculatedAmount - calculatedPaid)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</button>
               <p className="text-[10px] text-slate-500">Paid LKR {calculatedPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit LKR {calculatedCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })} = LKR {calculatedPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
             </div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - Auto = Amount - Paid - Credit</label><div className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 font-black text-sm">LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
+            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - Auto = Amount - Paid</label><div className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 font-black text-sm">LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
             <div className="sm:col-span-2 lg:col-span-4 flex justify-end gap-2 mt-2">
               <button type="button" onClick={handleOpenCreditPage} className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-amber-500/20 active:scale-95"><CreditCard size={14} /><span>Add Credit Details</span></button>
               <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 text-white font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed bg-red-600 hover:bg-red-500 shadow-red-600/20">{isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}<span>{isSubmitting ? "Saving..." : "Save Income Entry"}</span></button>
@@ -642,7 +655,7 @@ function SalesIncomesContent() {
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid - Credit</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
             </div>
           )}
 
@@ -656,7 +669,8 @@ function SalesIncomesContent() {
                     const creditRec = getCreditByBill(billNo, item);
                     const creditAmt = getCreditAmountForItem(item);
                     const amt = getAmountForItem(item);
-                    const rowDiscount = Math.max(0, amt - Number(item.paid || 0) - creditAmt);
+                    // ✅ FIX 4 - Table eke Discount = Amount - Paid ONLY
+                    const rowDiscount = Math.max(0, amt - Number(item.paid || 0));
                     const isEditingRow = String(editingRowId) === String(item.id);
 
                     if (isEditingRow) {
@@ -736,7 +750,7 @@ function SalesIncomesContent() {
                       <td className="py-3 px-4 text-right font-black text-amber-400">LKR {Number(c.credit_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                       <td className="py-3 px-4 text-right font-black text-emerald-400">LKR 0.00</td>
                       <td className="py-3 px-4 text-right font-black text-amber-400">LKR {Number(c.credit_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                      <td className="py-3 px-4 text-right font-black text-amber-400">LKR 0.00</td>
+                      <td className="py-3 px-4 text-right font-black text-amber-400">LKR {Number(c.credit_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                       <td className="py-3 px-4">
                         <div>
                           <p className="font-bold text-amber-300 flex items-center gap-1"><User size={11} /> {c.customer_name}</p>
