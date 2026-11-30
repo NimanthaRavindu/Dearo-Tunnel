@@ -185,8 +185,6 @@ function SalesIncomesContent() {
 
   useEffect(() => { if (branchId) { fetchSalesIncomes(); fetchProducts(); fetchCredits(); } }, [branchId]);
 
-  // ✅ FIX 1 - AMOUNT = Unit Price x Qty - DB eke waradi amount eka ganna epa
-  // Bill 1573: 13,000 x 1 = 13,000 wenna ona, 11,000 newei
   const getAmountForItem = (item: SalesIncomeItem) => {
     const up = Number(item.unit_price ?? 0) || 0;
     const qty = Number(item.quantity ?? 0) || 0;
@@ -205,7 +203,6 @@ function SalesIncomesContent() {
     });
   };
 
-  // ✅ FIX 2 - CREDIT = Bill + Date match + duplicate ayin karala - 11,000 + 11,000 = 22,000 wenne naa
   const getCreditAmountForItem = (item: SalesIncomeItem) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return Number(item.credit || 0);
@@ -261,7 +258,7 @@ function SalesIncomesContent() {
   const totalPaid = filteredIncomes.reduce((total, item) => total + Number(item.paid ?? 0), 0);
   const totalCreditTop = creditTotal;
   const totalAmount = totalPaid + totalCreditTop;
-  const totalDiscount = Math.max(0, totalAmountRaw - totalPaid - matchedCreditTotal);
+  const totalDiscount = Math.max(0, totalAmountRaw - totalPaid );
 
   const getCreditStatus = (promiseDate: string) => {
     const d = (promiseDate || "").slice(0, 10);
