@@ -16,7 +16,6 @@ const parseAny = (r: any): any[] => {
   return [];
 };
 
-// ✅ Sales Incomes page eke thiyena endpoint ma
 const fetchCreditsByBranch = async (branchId: string): Promise<any[]> => {
   try {
     const res = await fetch(`/api/expences/sales-credits?branch_id=${encodeURIComponent(branchId)}`, { cache: "no-store" });
@@ -37,7 +36,6 @@ const fetchBranches = async (): Promise<any[]> => {
   return [];
 };
 
-// ✅ Sales Incomes page eke getCreditStatus eka ma
 const getCreditStatus = (promiseDate: string) => {
   const d = (promiseDate || "").slice(0, 10);
   const today = getToday();
@@ -51,6 +49,7 @@ export default function CreditorSummaryPage() {
   const [branchFilter, setBranchFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [creditorFilter, setCreditorFilter] = useState("all"); // ✅ ALUTH - Creditor Name filter eka
   const [isLoading, setIsLoading] = useState(true);
   const [credits, setCredits] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
@@ -66,8 +65,6 @@ export default function CreditorSummaryPage() {
       })).filter((b: any) => b.id && b.id !== "undefined" && b.id !== "null");
       branchList = Array.from(new Map(branchList.map((b: any) => [String(b.id), b])).values());
       const getName = (id: any) => branchList.find((x: any) => String(x.id) === String(id))?.branch_name || `Branch ${id}`;
-
-      // ✅ Okkoma branch walin - Sales Incomes page eke branchId eka params eken ena nisa 1-20 okkoma try karanawa
       const tryIds = Array.from(new Set([...branchList.map((b: any) => String(b.id)), "1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20"]));
       const chunks = await Promise.all(tryIds.map(async (id) => {
         const rows = await fetchCreditsByBranch(id);
@@ -80,6 +77,7 @@ export default function CreditorSummaryPage() {
           _paid: numeric(r.paid_amount),
           _created: String(r.created_date || "").slice(0, 10),
           _promise: String(r.promise_date || "").slice(0, 10),
+          _creditorKey: String(r.customer_name || "").trim().toLowerCase(),
         }));
       }));
       const seen = new Set<string>(); const all: any[] = [];
@@ -95,9 +93,24 @@ export default function CreditorSummaryPage() {
   }, []);
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
+  // ✅ ALUTH - Wen wenama creditor names list eka (dropdown ekata)
+  const creditorList = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; total: number }>();
+    credits.forEach((c: any) => {
+      const key = String(c.customer_name || "").trim().toLowerCase();
+      if (!key) return;
+      const cur = map.get(key) || { name: String(c.customer_name || "").trim(), count: 0, total: 0 };
+      cur.count += 1; cur.total += numeric(c.credit_amount);
+      map.set(key, cur);
+    });
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [credits]);
+
   const filtered = useMemo(() => credits.filter((c: any) => {
     if (date !== "all" && c._created !== date) return false;
     if (branchFilter !== "all" && String(c._branchId) !== branchFilter) return false;
+    // ✅ Creditor Name eken witharak filter - meka thama oya illuwe de
+    if (creditorFilter !== "all" && c._creditorKey !== creditorFilter) return false;
     if (c._credit <= 0) return false;
     if (statusFilter === "overdue" && getCreditStatus(c._promise).label !== "Overdue") return false;
     if (statusFilter === "today" && c._promise !== getToday()) return false;
@@ -108,7 +121,7 @@ export default function CreditorSummaryPage() {
       if (!hay.includes(s)) return false;
     }
     return true;
-  }).sort((a, b) => b._credit - a._credit), [credits, date, branchFilter, statusFilter, search]);
+  }).sort((a, b) => b._credit - a._credit), [credits, date, branchFilter, creditorFilter, statusFilter, search]);
 
   const totalCredit = useMemo(() => filtered.reduce((t, r) => t + r._credit, 0), [filtered]);
   const totalAmount = useMemo(() => filtered.reduce((t, r) => t + r._total, 0), [filtered]);
@@ -117,11 +130,13 @@ export default function CreditorSummaryPage() {
   const overdue = useMemo(() => filtered.filter((r) => getCreditStatus(r._promise).label === "Overdue"), [filtered]);
   const overdueTotal = useMemo(() => overdue.reduce((t, r) => t + r._credit, 0), [overdue]);
 
+  const clearFilters = () => { setDate("all"); setBranchFilter("all"); setCreditorFilter("all"); setStatusFilter("all"); setSearch(""); };
+
   const exportCSV = () => {
     const head = "Bill No,Customer,Contact,Vehicle,Branch,Created Date,Promise Date,Status,Credit Amount,Total Amount,Paid Amount";
     const body = filtered.map((c: any) => [`"${c.bill_number || ""}"`, `"${c.customer_name || ""}"`, `"${c.contact_number || ""}"`, `"${c.vehicle_number || ""}"`, `"${c._branchName}"`, c._created, c._promise, getCreditStatus(c._promise).label, c._credit, c._total, c._paid].join(",")).join("\n");
     const blob = new Blob([head + "\n" + body], { type: "text/csv" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `creditor-summary-${date}.csv`; a.click();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `creditor-summary-${creditorFilter}-${date}.csv`; a.click();
   };
 
   return (
@@ -151,13 +166,29 @@ export default function CreditorSummaryPage() {
           <div className="flex items-center gap-2"><Building2 size={14} className="text-slate-400" />
             <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Branches ({branches.length})</option>{branches.map((b: any) => <option key={b.id} value={String(b.id)}>{b.branch_name}</option>)}</select>
           </div>
+          {/* ✅ ALUTH - CREDITOR NAME FILTER EKA */}
+          <div className="flex items-center gap-2"><Users size={14} className="text-amber-400" />
+            <select value={creditorFilter} onChange={e => setCreditorFilter(e.target.value)} className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-slate-200 ring-1 ring-amber-500/30 focus:outline-none">
+              <option value="all">All Creditors ({creditorList.length})</option>
+              {creditorList.map((c) => <option key={c.name.toLowerCase()} value={c.name.toLowerCase()}>{c.name} - {c.count} bills - {fmt(c.total)}</option>)}
+            </select>
+          </div>
           <div className="flex items-center gap-2"><Filter size={14} className="text-slate-400" />
             <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none">
-              <option value="all">Okkoma Creditors</option><option value="overdue">Overdue Only</option><option value="today">Due Today</option><option value="pending">Pending Only</option>
+              <option value="all">All Status</option><option value="overdue">Overdue Only</option><option value="today">Due Today</option><option value="pending">Pending Only</option>
             </select>
           </div>
           <div className="relative flex-1 min-w-[220px]"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer / vehicle / bill..." className="w-full rounded-xl bg-slate-950 py-2.5 pl-8 pr-3 ring-1 ring-white/10 focus:outline-none focus:ring-amber-500/50" /></div>
+          {(creditorFilter !== "all" || statusFilter !== "all" || date !== "all" || branchFilter !== "all" || search) && <button onClick={clearFilters} className="rounded-xl bg-slate-800 px-3 py-2.5 font-bold hover:bg-slate-700">Clear Filters</button>}
         </div>
+
+        {/* ✅ Creditor 1k select kalama ege summary eka penawa */}
+        {creditorFilter !== "all" && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="font-bold">Showing only: <span className="text-amber-400 uppercase">{creditorList.find(c => c.name.toLowerCase() === creditorFilter)?.name}</span> - {filtered.length} bills</p>
+            <p className="font-black text-amber-400 text-base">{fmt(totalCredit)}</p>
+          </div>
+        )}
 
         {isLoading ? <div className="flex justify-center py-16 text-slate-400"><Loader2 className="animate-spin" /> Loading...</div> : (
           <>
@@ -184,7 +215,6 @@ export default function CreditorSummaryPage() {
               </div>
             </div>
 
-            {/* ✅ SALES INCOMES PAGE EKE YATA TABLE EKA MA - All Credit Records */}
             <div className="rounded-2xl border border-amber-500/20 bg-[#0B1226] p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -192,7 +222,6 @@ export default function CreditorSummaryPage() {
                   <p className="text-[10px] text-slate-500 mt-1">{filtered.length} records • Total Credit {fmt(totalCredit)} • <span className="text-red-400">{overdue.length} Overdue</span> • <span className="text-red-400">Overdue {fmt(overdueTotal)}</span></p>
                 </div>
               </div>
-
               {filtered.length === 0 ? <p className="py-8 text-center text-slate-500">No credit records yet.</p> : (
                 <div className="overflow-x-auto mt-4 rounded-xl border border-white/[0.06] bg-[#090e1a]/50">
                   <table className="w-full text-left border-collapse min-w-[900px]">
