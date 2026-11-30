@@ -116,7 +116,13 @@ export default function DaySummaryPage() {
         const rows = await fetchOne(`/api/expences/sales-incomes?branch_id=${encodeURIComponent(id)}`);
         return rows.map((r: any) => ({ ...r, _branchId: getRecordBranchId(r) || String(id), _branchName: getName2(getRecordBranchId(r) || String(id)) }));
       }));
-      setDetailedIncomes(detailChunks.flat());
+      const detailSeen = new Set<string>();
+      const dedupedDetails: any[] = [];
+      detailChunks.flat().forEach((r: any) => {
+        const dk = r.id != null && r.id !== "" ? `id:${String(r.id)}` : `nob:${r._branchId}|${r.bill_number ?? ""}|${r.amount ?? ""}|${r.date ?? ""}|${r.name ?? ""}`;
+        if (detailSeen.has(dk)) return; detailSeen.add(dk); dedupedDetails.push(r);
+      });
+      setDetailedIncomes(dedupedDetails);
 
       const creditChunks = await Promise.all(ids.map(async (id) => {
         const rows = await fetchOne(`/api/expences/sales-credits?branch_id=${encodeURIComponent(id)}`);
@@ -125,10 +131,11 @@ export default function DaySummaryPage() {
           return { ...r, _branchId: rb, _branchName: getName2(rb) };
         });
       }));
+
       const creditSeen = new Set<string>();
       const allCredits: any[] = [];
       creditChunks.flat().forEach((r: any) => {
-        const k = `${r.id ?? ""}|${r._branchId}|${r.bill_number ?? ""}|${r.credit_amount ?? ""}|${r.customer_name ?? ""}`;
+        const k = r.id != null && r.id !== "" ? `id:${String(r.id)}` : `nob:${r._branchId}|${r.bill_number ?? ""}|${r.credit_amount ?? ""}|${r.customer_name ?? ""}`;
         if (creditSeen.has(k)) return; creditSeen.add(k); allCredits.push(r);
       });
       setCredits(allCredits);
@@ -290,16 +297,51 @@ export default function DaySummaryPage() {
   const totalExpenses = useMemo(() => totalSalary + totalOther + totalDiesel + totalCapital + totalSalesExp, [totalSalary, totalOther, totalDiesel, totalCapital, totalSalesExp]);
   const netBalance = useMemo(() => totalIncome - totalExpenses, [totalIncome, totalExpenses]);
 
+  const getAmountForItem = (item: any) => {
+    const up = numeric(item.unit_price ?? item.unitPrice);
+    const qty = numeric(item.quantity);
+    if (up > 0 && qty > 0) return up * qty;
+    return numeric(item.amount);
+  };
+
+  
   const getCreditAmountForItem = (item: any) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return Number(item.credit || 0);
-    const matched = credits.filter((c: any) => String(c.bill_number || "").trim().toLowerCase() === billNo);
+    const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
+    const itemDate = String(item.date || "").slice(0, 10);
+    const matched = credits.filter((c: any) => {
+      if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
+      // Branch eka match wenna ona - thiyenawanam
+      const cBranch = String(c._branchId || getRecordBranchId(c) || "");
+      if (itemBranch && cBranch && itemBranch !== cBranch) return false;
+      // Date eka match wenna ona - thiyenawanam
+      const cDate = getCreditDateStr(c);
+      if (itemDate && cDate && itemDate !== cDate) return false;
+      return true;
+    });
     if (matched.length === 0) return Number(item.credit || 0);
-    return matched.reduce((t, c: any) => t + numeric(c.credit_amount), 0);
+    const seenIds = new Set<string>();
+    return matched.reduce((t, c: any) => {
+      const cid = c.id != null && c.id !== "" ? `id:${String(c.id)}` : `nob:${c.bill_number}|${c.credit_amount}|${c.customer_name}`;
+      if (seenIds.has(cid)) return t;
+      seenIds.add(cid);
+      return t + numeric(c.credit_amount);
+    }, 0);
   };
-  const getCreditByBill = (billNo?: string) => {
+  const getCreditByBill = (item: any) => {
+    const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return undefined;
-    return credits.find((c: any) => String(c.bill_number || "").trim().toLowerCase() === String(billNo).trim().toLowerCase());
+    const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
+    const itemDate = String(item.date || "").slice(0, 10);
+    return credits.find((c: any) => {
+      if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
+      const cBranch = String(c._branchId || getRecordBranchId(c) || "");
+      if (itemBranch && cBranch && itemBranch !== cBranch) return false;
+      const cDate = getCreditDateStr(c);
+      if (itemDate && cDate && itemDate !== cDate) return false;
+      return true;
+    });
   };
 
   const filteredDetailedIncomes = useMemo(() => {
@@ -323,12 +365,11 @@ export default function DaySummaryPage() {
     });
   }, [filteredCredits, filteredDetailedIncomes]);
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c: any) => t + numeric(c.credit_amount), 0), [orphanCredits]);
-
-  const detailTotalAmount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.amount), 0), [filteredDetailedIncomes]);
+  
+  const detailTotalAmount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getAmountForItem(r), 0), [filteredDetailedIncomes]);
   const detailTotalPaid = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid), 0), [filteredDetailedIncomes]);
   const detailTotalCredit = useMemo(() => totalCredit, [totalCredit]);
-  const detailTotalDiscount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + Math.max(0, numeric(r.amount) - numeric(r.paid) - getCreditAmountForItem(r)), 0), [filteredDetailedIncomes, credits]);
-  // ✅ ALUTH: Total Amount Card eke value = Total Amount - Discount
+  const detailTotalDiscount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + Math.max(0, getAmountForItem(r) - numeric(r.paid) - getCreditAmountForItem(r)), 0), [filteredDetailedIncomes, credits]);
   const detailTotalAmountAfterDiscount = useMemo(() => detailTotalPaid + detailTotalCredit + detailTotalDiscount - detailTotalDiscount, [detailTotalPaid, detailTotalCredit, detailTotalDiscount]);
 
   const exportCSV = () => {
@@ -434,7 +475,6 @@ export default function DaySummaryPage() {
                 <>
                   {filteredDetailedIncomes.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-4">
-                      {/* ✅ FIX KARA - Total Amount Card eken Discount eka ayin kala */}
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {detailTotalAmountAfterDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid + Credit • Discount ayin karala</p></div>
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {detailTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
                       <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
@@ -448,9 +488,10 @@ export default function DaySummaryPage() {
                         <tbody>
                           {filteredDetailedIncomes.map((item: any) => {
                             const billNo = item.bill_number || item.billNumber || "-";
-                            const creditRec = getCreditByBill(billNo);
+                            const creditRec = getCreditByBill(item);
                             const creditAmt = getCreditAmountForItem(item);
-                            const rowDiscount = Math.max(0, Number(item.amount || 0) - Number(item.paid || 0) - creditAmt);
+                            const amt = getAmountForItem(item);
+                            const rowDiscount = Math.max(0, amt - Number(item.paid || 0) - creditAmt);
                             return (
                               <tr key={item.id} className="border-b border-white/[0.04]">
                                 <td className="py-3 font-bold">{billNo}</td>
@@ -459,7 +500,7 @@ export default function DaySummaryPage() {
                                 <td className="py-3 text-slate-400">{String(item.date || "").slice(0, 10)}</td>
                                 <td className="py-3 text-right">LKR {Number(item.unit_price || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                 <td className="py-3 text-right">{Number(item.quantity || 0)}</td>
-                                <td className="py-3 text-right font-black text-red-400">LKR {Number(item.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                                <td className="py-3 text-right font-black text-red-400">LKR {amt.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                 <td className="py-3 text-right font-black text-emerald-400">LKR {Number(item.paid ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                 <td className="py-3 text-right font-black text-amber-400">LKR {creditAmt.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                 <td className="py-3 text-right font-black text-amber-400">LKR {rowDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
