@@ -4,18 +4,7 @@ import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import Navbar from "@/components/shared/Navbar";
-import {
-  ClipboardList,
-  LayoutDashboard,
-  LogOut,
-  Settings,
-  ChevronDown,
-  Wallet,
-  FileText,
-  CalendarDays,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react";
+import { ClipboardList,LayoutDashboard,LogOut,Settings,ChevronDown,Wallet,FileText,CalendarDays,ShieldCheck,Sparkles,CreditCard,} from "lucide-react";
 
 function DashboardLayoutContent({
   children,
@@ -34,6 +23,7 @@ function DashboardLayoutContent({
   const isAccountSummary = pathname.startsWith("/dashboard/account-summary");
   const isBreakerSummary = pathname.startsWith("/dashboard/account-summary/breaker-summary");
   const isDaySummary = pathname.startsWith("/dashboard/account-summary/day-summary");
+  const isCreditorSummary = pathname.startsWith("/dashboard/account-summary/creditor-summary");
 
   const [isAccountOpen, setIsAccountOpen] = useState(isAccountSummary);
 
@@ -188,6 +178,19 @@ function DashboardLayoutContent({
                           <CalendarDays size={14} className={isDaySummary ? "text-amber-300" : "text-slate-500"} />
                           <span className="flex-1">Day Summary</span>
                           {isDaySummary && <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]" />}
+                        </Link>
+
+                        <Link
+                          href="/dashboard/account-summary/creditor-summary"
+                          className={`mt-1 flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-[11px] font-semibold tracking-wide transition-all duration-200 ${
+                            isCreditorSummary
+                              ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/20"
+                              : "text-slate-400 hover:bg-white/[0.04] hover:text-amber-300"
+                          }`}
+                        >
+                          <CreditCard size={14} className={isCreditorSummary ? "text-amber-300" : "text-slate-500"} />
+                          <span className="flex-1">Creditor Summary</span>
+                          {isCreditorSummary && <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]" />}
                         </Link>
                       </div>
                     </div>
