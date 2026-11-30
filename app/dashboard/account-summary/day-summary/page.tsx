@@ -131,7 +131,7 @@ export default function DaySummaryPage() {
           return { ...r, _branchId: rb, _branchName: getName2(rb) };
         });
       }));
-
+      // ✅ FIX - Credit dedup ID eken
       const creditSeen = new Set<string>();
       const allCredits: any[] = [];
       creditChunks.flat().forEach((r: any) => {
@@ -297,6 +297,8 @@ export default function DaySummaryPage() {
   const totalExpenses = useMemo(() => totalSalary + totalOther + totalDiesel + totalCapital + totalSalesExp, [totalSalary, totalOther, totalDiesel, totalCapital, totalSalesExp]);
   const netBalance = useMemo(() => totalIncome - totalExpenses, [totalIncome, totalExpenses]);
 
+  // ✅ FIX 1 - AMOUNT = Unit Price x Qty - DB eke waradi amount eka ganna epa
+  // Bill 1573: 13,000 x 1 = 13,000 wenna ona, 11,000 newei
   const getAmountForItem = (item: any) => {
     const up = numeric(item.unit_price ?? item.unitPrice);
     const qty = numeric(item.quantity);
@@ -304,7 +306,7 @@ export default function DaySummaryPage() {
     return numeric(item.amount);
   };
 
-  
+  // ✅ FIX 2 - CREDIT = Bill + Branch + Date match karala witharak - wena branch eke ekama bill eka ekathu wenne naa
   const getCreditAmountForItem = (item: any) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return Number(item.credit || 0);
@@ -365,6 +367,7 @@ export default function DaySummaryPage() {
     });
   }, [filteredCredits, filteredDetailedIncomes]);
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c: any) => t + numeric(c.credit_amount), 0), [orphanCredits]);
+
   
   const detailTotalAmount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getAmountForItem(r), 0), [filteredDetailedIncomes]);
   const detailTotalPaid = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid), 0), [filteredDetailedIncomes]);

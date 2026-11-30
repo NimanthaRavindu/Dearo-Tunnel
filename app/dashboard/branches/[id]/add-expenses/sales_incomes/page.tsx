@@ -185,6 +185,8 @@ function SalesIncomesContent() {
 
   useEffect(() => { if (branchId) { fetchSalesIncomes(); fetchProducts(); fetchCredits(); } }, [branchId]);
 
+  // ✅ FIX 1 - AMOUNT = Unit Price x Qty - DB eke waradi amount eka ganna epa
+  // Bill 1573: 13,000 x 1 = 13,000 wenna ona, 11,000 newei
   const getAmountForItem = (item: SalesIncomeItem) => {
     const up = Number(item.unit_price ?? 0) || 0;
     const qty = Number(item.quantity ?? 0) || 0;
@@ -203,6 +205,7 @@ function SalesIncomesContent() {
     });
   };
 
+  // ✅ FIX 2 - CREDIT = Bill + Date match + duplicate ayin karala - 11,000 + 11,000 = 22,000 wenne naa
   const getCreditAmountForItem = (item: SalesIncomeItem) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return Number(item.credit || 0);
@@ -253,7 +256,7 @@ function SalesIncomesContent() {
   const matchedCreditTotal = useMemo(() => filteredIncomes.reduce((t, item) => t + getCreditAmountForItem(item), 0), [filteredIncomes, credits]);
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c) => t + Number(c.credit_amount || 0), 0), [orphanCredits]);
 
-
+  // ✅ FIX 3 - Totals okkoma getAmountForItem walin - Amount = Unit x Qty
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   const totalPaid = filteredIncomes.reduce((total, item) => total + Number(item.paid ?? 0), 0);
   const totalCreditTop = creditTotal;
