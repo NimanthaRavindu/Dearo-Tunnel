@@ -169,7 +169,7 @@ export default function CreditorSummaryPage() {
           {/* ✅ ALUTH - CREDITOR NAME FILTER EKA */}
           <div className="flex items-center gap-2"><Users size={14} className="text-amber-400" />
             <select value={creditorFilter} onChange={e => setCreditorFilter(e.target.value)} className="rounded-xl bg-slate-500/10 px-3 py-2.5 text-slate-200 ring-1 ring-amber-500/30 focus:outline-none">
-              <option value="all">All Creditors ({creditorList.length})</option>
+              <option value="all" className="bg-slate-950">All Creditors ({creditorList.length})</option>
               {creditorList.map((c) => <option key={c.name.toLowerCase()} value={c.name.toLowerCase()}>{c.name} - {c.count} bills - {fmt(c.total)}</option>)}
             </select>
           </div>
