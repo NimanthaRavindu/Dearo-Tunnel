@@ -1,275 +1,201 @@
 "use client";
 import React, { useEffect, useMemo, useState, useCallback } from "react";
-import { Calendar, CreditCard, Building2, Loader2, Search, Download, Phone, Car, User, ArrowLeft, Filter } from "lucide-react";
 import Link from "next/link";
+import { Calendar, CreditCard, Building2, Loader2, Search, Download, Phone, Car, ArrowLeft, Filter, Wallet, Users, AlertTriangle, TrendingUp, ChevronRight } from "lucide-react";
 
 const fmt = (n: number) => `LKR ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const numeric = (v: any) => Number(v ?? 0) || 0;
+const parseData = (r: any): any[] => Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : Array.isArray(r?.rows) ? r.rows : [];
 
-const parseData = (result: any): any[] => {
-  if (Array.isArray(result)) return result;
-  if (Array.isArray(result?.data)) return result.data;
-  if (Array.isArray(result?.rows)) return result.rows;
-  return [];
-};
-
-const fetchOne = async (url: string): Promise<any[]> => {
+// ✅ Oyage API eka - /api/sales_credits
+const fetchCreditsByBranch = async (branchId: string): Promise<any[]> => {
   try {
-    const r = await fetch(url, { cache: "no-store" });
-    if (!r.ok) return [];
-    const j = await r.json().catch(() => null);
-    return parseData(j);
+    const res = await fetch(`/api/sales_credits?branch_id=${encodeURIComponent(branchId)}`, { cache: "no-store" });
+    if (!res.ok) return [];
+    return parseData(await res.json().catch(() => null));
   } catch { return []; }
 };
-
-const getRecordBranchId = (r: any) => String(r.branchId ?? r.branch_id ?? r.branch ?? r.branchID ?? "");
+const fetchBranches = async (): Promise<any[]> => {
+  try {
+    const res = await fetch(`/api/branch`, { cache: "no-store" });
+    if (!res.ok) return [];
+    return parseData(await res.json().catch(() => null));
+  } catch { return []; }
+};
 
 export default function CreditorSummaryPage() {
   const [date, setDate] = useState("all");
   const [branchFilter, setBranchFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all"); // all | has-bill | no-bill
+  const [statusFilter, setStatusFilter] = useState("all");
   const [isLoading, setIsLoading] = useState(true);
   const [credits, setCredits] = useState<any[]>([]);
-  const [incomes, setIncomes] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [allDates, setAllDates] = useState<string[]>([]);
 
   const fetchAll = useCallback(async () => {
     setIsLoading(true);
     try {
-      const bData = await fetchOne(`/api/branch`);
+      const bData = await fetchBranches();
       let branchList: any[] = bData.map((b: any) => ({ id: String(b.id ?? b.branch_id), branch_name: b.branchName || b.bName || b.branch_name || b.name || `Branch ${b.id}` }));
       branchList = Array.from(new Map(branchList.map((b: any) => [String(b.id), b])).values());
       setBranches(branchList);
       const ids = branchList.map((b: any) => String(b.id)).filter(Boolean);
       const getName = (id: any) => branchList.find((x: any) => String(x.id) === String(id))?.branch_name || `Branch ${id}`;
 
-      // Credits - okkoma branch walin
-      const creditChunks = await Promise.all(ids.map(async (id) => {
-        const rows = await fetchOne(`/api/expences/sales-credits?branch_id=${encodeURIComponent(id)}`);
-        return rows.map((r: any) => ({ ...r, _branchId: getRecordBranchId(r) || String(id), _branchName: getName(getRecordBranchId(r) || String(id)) }));
+      // ✅ /api/sales_credits - okkoma branch walin
+      const chunks = await Promise.all(ids.map(async (id) => {
+        const rows = await fetchCreditsByBranch(id);
+        return rows.map((r: any) => ({
+          ...r,
+          _branchId: String(r.branch_id ?? r.branchId ?? id),
+          _branchName: getName(String(r.branch_id ?? r.branchId ?? id)),
+          // ✅ API eken ena fields normalise karanawa
+          _credit: numeric(r.credit_amount),
+          _total: numeric(r.total_amount) > 0 ? numeric(r.total_amount) : numeric(r.credit_amount),
+          _paid: numeric(r.paid_amount),
+          _date: String(r.created_date || r.date || r.created_at || "").slice(0, 10),
+          _promise: String(r.promise_date || "").slice(0, 10),
+        }));
       }));
-      const seenC = new Set<string>();
-      const allCredits: any[] = [];
-      creditChunks.flat().forEach((r: any) => {
-        const k = r.id != null && r.id !== "" ? `id:${String(r.id)}` : `nob:${r._branchId}|${r.bill_number}|${r.credit_amount}|${r.customer_name}`;
-        if (seenC.has(k)) return; seenC.add(k); allCredits.push(r);
+      const seen = new Set<string>(); const all: any[] = [];
+      chunks.flat().forEach((r: any) => {
+        const k = r.id ? `id:${String(r.id)}` : `nob:${r._branchId}|${r.bill_number}|${r._credit}|${r.customer_name}`;
+        if (seen.has(k)) return; seen.add(k); all.push(r);
       });
-      setCredits(allCredits);
-
-      // Incomes - Bill ekata match karanna
-      const incomeChunks = await Promise.all(ids.map(async (id) => {
-        const rows = await fetchOne(`/api/expences/sales-incomes?branch_id=${encodeURIComponent(id)}`);
-        return rows.map((r: any) => ({ ...r, _branchId: getRecordBranchId(r) || String(id), _branchName: getName(getRecordBranchId(r) || String(id)) }));
-      }));
-      const seenI = new Set<string>();
-      const allIncomes: any[] = [];
-      incomeChunks.flat().forEach((r: any) => {
-        const k = r.id != null && r.id !== "" ? `id:${String(r.id)}` : `nob:${r._branchId}|${r.bill_number}|${r.amount}|${r.date}`;
-        if (seenI.has(k)) return; seenI.add(k); allIncomes.push(r);
-      });
-      setIncomes(allIncomes);
-
-      const dates = Array.from(new Set(allCredits.map((r: any) => String(r.created_date || r.date || r.created_at || "").slice(0, 10)).filter(Boolean))).sort().reverse().slice(0, 30);
-      setAllDates(dates);
+      setCredits(all);
+      setAllDates(Array.from(new Set(all.map((r: any) => r._date).filter(Boolean))).sort().reverse().slice(0, 30));
     } finally { setIsLoading(false); }
   }, []);
-
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  const getBranchName = (r: any) => r._branchName || "-";
-  const getCreditDate = (r: any) => String(r.created_date || r.date || r.created_at || "").slice(0, 10);
-
-  // Bill eka hoyala - Amount / Paid / Item name ganna
-  const getIncomeByBill = (c: any) => {
-    const bill = String(c.bill_number || "").trim().toLowerCase();
-    if (!bill || bill === "-") return undefined;
-    return incomes.find((i: any) => {
-      if (String(i.bill_number || i.billNumber || "").trim().toLowerCase() !== bill) return false;
-      const cBranch = String(c._branchId || "");
-      const iBranch = String(i._branchId || getRecordBranchId(i) || "");
-      if (cBranch && iBranch && cBranch !== iBranch) return false;
-      return true;
-    });
+  const isOverdue = (c: any) => {
+    if (!c._promise) return false;
+    return new Date(c._promise) < new Date(new Date().toISOString().slice(0, 10));
   };
 
-  const filtered = useMemo(() => {
-    return credits.filter((c: any) => {
-      if (date !== "all" && getCreditDate(c) !== date) return false;
-      if (branchFilter !== "all" && String(c._branchId) !== branchFilter) return false;
-      if (numeric(c.credit_amount) <= 0) return false;
-      if (statusFilter === "has-bill" && !getIncomeByBill(c)) return false;
-      if (statusFilter === "no-bill" && getIncomeByBill(c)) return false;
-      if (search) {
-        const s = search.toLowerCase();
-        const income = getIncomeByBill(c);
-        const hay = `${c.customer_name} ${c.bill_number} ${c.vehicle_number} ${c.contact_number} ${c.product_name} ${getBranchName(c)} ${income?.name || ""}`.toLowerCase();
-        if (!hay.includes(s)) return false;
-      }
-      return true;
-    }).sort((a, b) => numeric(b.credit_amount) - numeric(a.credit_amount));
-  }, [credits, incomes, date, branchFilter, statusFilter, search]);
+  const filtered = useMemo(() => credits.filter((c: any) => {
+    if (date !== "all" && c._date !== date) return false;
+    if (branchFilter !== "all" && String(c._branchId) !== branchFilter) return false;
+    if (c._credit <= 0) return false;
+    if (statusFilter === "overdue" && !isOverdue(c)) return false;
+    if (statusFilter === "today" && c._promise !== new Date().toISOString().slice(0, 10)) return false;
+    if (search) {
+      const s = search.toLowerCase();
+      const hay = `${c.customer_name} ${c.bill_number} ${c.vehicle_number} ${c.contact_number} ${c.product_name} ${c._branchName}`.toLowerCase();
+      if (!hay.includes(s)) return false;
+    }
+    return true;
+  }).sort((a, b) => b._credit - a._credit), [credits, date, branchFilter, statusFilter, search]);
 
-  const totalCredit = useMemo(() => filtered.reduce((t, r) => t + numeric(r.credit_amount), 0), [filtered]);
+  const totalCredit = useMemo(() => filtered.reduce((t, r) => t + r._credit, 0), [filtered]);
+  const totalAmount = useMemo(() => filtered.reduce((t, r) => t + r._total, 0), [filtered]);
+  const totalPaid = useMemo(() => filtered.reduce((t, r) => t + r._paid, 0), [filtered]);
   const totalCustomers = useMemo(() => new Set(filtered.map((r: any) => String(r.customer_name || "").toLowerCase().trim())).size, [filtered]);
-  const totalPaidForFiltered = useMemo(() => filtered.reduce((t, r: any) => t + numeric(getIncomeByBill(r)?.paid || 0), 0), [filtered]);
-  const totalAmountForFiltered = useMemo(() => filtered.reduce((t, r: any) => {
-    const inc: any = getIncomeByBill(r);
-    if (!inc) return t + numeric(r.credit_amount);
-    const up = numeric(inc.unit_price ?? inc.unitPrice);
-    const qty = numeric(inc.quantity);
-    const amt = up > 0 && qty > 0 ? up * qty : numeric(inc.amount);
-    return t + amt;
-  }, 0), [filtered]);
-
-  // Customer la group karala - ekkenekge total credit eka balanna
-  const byCustomer = useMemo(() => {
-    const map = new Map<string, any>();
-    filtered.forEach((c: any) => {
-      const key = String(c.customer_name || "Unknown").trim().toLowerCase();
-      if (!map.has(key)) map.set(key, { name: c.customer_name || "Unknown", contact: c.contact_number, vehicle: c.vehicle_number, count: 0, total: 0, bills: [] });
-      const row = map.get(key);
-      row.count += 1;
-      row.total += numeric(c.credit_amount);
-      row.bills.push(c.bill_number);
-    });
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
-  }, [filtered]);
+  const overdueTotal = useMemo(() => filtered.filter(isOverdue).reduce((t, r) => t + r._credit, 0), [filtered]);
+  const overdueCount = useMemo(() => filtered.filter(isOverdue).length, [filtered]);
 
   const exportCSV = () => {
-    const head = "Customer,Contact,Vehicle,Branch,Bill No,Product,Date,Promise Date,Credit Amount,Paid,Total Amount";
-    const body = filtered.map((c: any) => {
-      const inc: any = getIncomeByBill(c);
-      const up = numeric(inc?.unit_price ?? inc?.unitPrice);
-      const qty = numeric(inc?.quantity);
-      const amt = inc ? (up > 0 && qty > 0 ? up * qty : numeric(inc.amount)) : numeric(c.credit_amount);
-      return [`"${c.customer_name || ""}"`, `"${c.contact_number || ""}"`, `"${c.vehicle_number || ""}"`, `"${getBranchName(c)}"`, `"${c.bill_number || ""}"`, `"${c.product_name || inc?.name || ""}"`, getCreditDate(c), String(c.promise_date || "").slice(0, 10), numeric(c.credit_amount), numeric(inc?.paid || 0), amt].join(",");
-    }).join("\n");
+    const head = "Creditor (Customer),Contact,Vehicle,Branch,Bill No,Product,Promise Date,Credit Amount,Paid Amount,Total Amount";
+    const body = filtered.map((c: any) => [`"${c.customer_name || ""}"`, `"${c.contact_number || ""}"`, `"${c.vehicle_number || ""}"`, `"${c._branchName}"`, `"${c.bill_number || ""}"`, `"${c.product_name || ""}"`, c._promise, c._credit, c._paid, c._total].join(",")).join("\n");
     const blob = new Blob([head + "\n" + body], { type: "text/csv" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `creditor-summary-${date}.csv`; a.click();
   };
 
   return (
-    <div className="min-h-screen bg-[#060913] p-6 sm:p-10 font-sans text-xs text-slate-100">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
+    <div className="min-h-screen bg-[#060913] p-4 sm:p-6 lg:p-8 font-sans text-xs text-slate-100">
+      <div className="mx-auto max-w-[1280px] space-y-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-white/[0.06] pb-6">
           <div>
-            <Link href="/dashboard/account-summary/day-summary" className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white mb-2"><ArrowLeft size={12} /> Day Summary ekata yanna</Link>
-            <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
+            <Link href="/dashboard/account-summary/day-summary" className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white"><ArrowLeft size={12} /> Back to Day Summary</Link>
+            <h1 className="mt-1 flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30"><CreditCard size={18} /></span>
               Creditor Summary
             </h1>
-            <p className="mt-1 text-slate-400">Sales Incomes yata thiyena Creditors la okkoma - Nayata ganna thiyena mudal</p>
+            <p className="mt-1 text-slate-400">Credit karapu okkoma customer la - Nayata ganna thiyena mudal</p>
+            <div className="mt-2 flex items-center gap-1 text-[11px] text-slate-500"><span>Account Summary</span><ChevronRight size={12} /><span className="text-amber-400 font-bold">Creditor Summary</span></div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 shrink-0">
             <button onClick={fetchAll} className="rounded-xl bg-amber-500 px-4 py-2.5 font-bold text-black hover:bg-amber-400">Refresh</button>
             <button onClick={exportCSV} className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 font-bold text-black hover:bg-slate-200"><Download size={14} /> Export CSV</button>
           </div>
         </div>
 
-        {/* Filters */}
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/[0.06] bg-[#0B1226] p-4">
           <div className="flex items-center gap-2"><Calendar size={14} className="text-slate-400" />
-            <select value={date} onChange={e => setDate(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none">
-              <option value="all">All Dates</option>
-              {allDates.map(d => <option key={d} value={d}>{d}</option>)}
-            </select>
+            <select value={date} onChange={e => setDate(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Dates</option>{allDates.map(d => <option key={d} value={d}>{d}</option>)}</select>
             <input type="date" value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none" />
           </div>
           <div className="flex items-center gap-2"><Building2 size={14} className="text-slate-400" />
-            <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none">
-              <option value="all">All Branches</option>
-              {branches.map((b: any) => <option key={b.id} value={String(b.id)}>{b.branch_name}</option>)}
-            </select>
+            <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Branches</option>{branches.map((b: any) => <option key={b.id} value={String(b.id)}>{b.branch_name}</option>)}</select>
           </div>
           <div className="flex items-center gap-2"><Filter size={14} className="text-slate-400" />
             <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none">
-              <option value="all">Okkoma Creditors</option>
-              <option value="has-bill">Bill Thiyena Ewa witharak</option>
-              <option value="no-bill">Bill Nathi Ewa witharak</option>
+              <option value="all">Okkoma Creditors</option><option value="overdue">Overdue Only</option><option value="today">Promise Today</option>
             </select>
           </div>
-          <div className="relative flex-1 min-w-[220px]"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer / bill / vehicle / phone / product..." className="w-full rounded-xl bg-slate-950 py-2.5 pl-8 pr-3 ring-1 ring-white/10 focus:outline-none focus:ring-amber-500/50" /></div>
+          <div className="relative flex-1 min-w-[220px]"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search creditor / bill / vehicle / phone..." className="w-full rounded-xl bg-slate-950 py-2.5 pl-8 pr-3 ring-1 ring-white/10 focus:outline-none focus:ring-amber-500/50" /></div>
         </div>
 
         {isLoading ? <div className="flex justify-center py-16 text-slate-400"><Loader2 className="animate-spin" /> Loading...</div> : (
           <>
-            {/* Summary Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.05] p-5">
-                <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">Total Credit - Nayata Ganna</p>
+                <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase flex items-center gap-2"><Wallet size={13} /> Total Credit • {date === "all" ? "All Dates" : date}</p>
                 <p className="mt-3 text-2xl font-black text-amber-400">{fmt(totalCredit)}</p>
-                <p className="mt-1 text-[10px] text-slate-500">{filtered.length} credit records</p>
+                <p className="mt-1 text-[10px] text-slate-500">{filtered.length} records • Nayata ganna mudal</p>
               </div>
               <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
-                <p className="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Total Customers</p>
+                <p className="text-[10px] font-bold tracking-widest text-slate-500 uppercase flex items-center gap-2"><Users size={13} /> Total Customers</p>
                 <p className="mt-3 text-2xl font-black text-white">{totalCustomers}</p>
                 <p className="mt-1 text-[10px] text-slate-500">Wen wenama customers la</p>
               </div>
+              <div className="rounded-2xl border border-red-500/20 bg-red-500/[0.05] p-5">
+                <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase flex items-center gap-2"><AlertTriangle size={13} /> Overdue • Promise Date Pannala</p>
+                <p className="mt-3 text-2xl font-black text-red-400">{fmt(overdueTotal)}</p>
+                <p className="mt-1 text-[10px] text-slate-500">{overdueCount} bills overdue</p>
+              </div>
               <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
-                <p className="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Total Amount (Bill)</p>
-                <p className="mt-3 text-2xl font-black text-red-400">{fmt(totalAmountForFiltered)}</p>
-                <p className="mt-1 text-[10px] text-slate-500">Credit karapu bill wala total amount</p>
-              </div>
-              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.05] p-5">
-                <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">Total Paid (E Bill Wala)</p>
-                <p className="mt-3 text-2xl font-black text-emerald-400">{fmt(totalPaidForFiltered)}</p>
-                <p className="mt-1 text-[10px] text-slate-500">Discount = Amount - Paid</p>
+                <p className="text-[10px] font-bold tracking-widest text-slate-500 uppercase flex items-center gap-2"><TrendingUp size={13} /> Total Bill Amount</p>
+                <p className="mt-3 text-2xl font-black text-white">{fmt(totalAmount)}</p>
+                <p className="mt-1 text-[10px] text-slate-500">Paid {fmt(totalPaid)} • Credit {fmt(totalCredit)}</p>
               </div>
             </div>
 
-            {/* Customer wise summary */}
-            <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
-              <h3 className="font-bold uppercase tracking-wider flex items-center gap-2"><User size={14} className="text-amber-400" /> Customer Wise - Kauda Kiiyak Diya Yuthu Da</h3>
-              {byCustomer.length === 0 ? <p className="py-6 text-center text-slate-500">Creditors la na.</p> : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
-                  {byCustomer.slice(0, 12).map((c: any, i: number) => (
-                    <div key={i} className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4 flex items-center justify-between">
-                      <div>
-                        <p className="font-bold flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center font-black">{String(c.name || "?").charAt(0).toUpperCase()}</span>{c.name}</p>
-                        <p className="text-[10px] text-slate-400 mt-1 flex items-center gap-1"><Phone size={10} /> {c.contact || "-"} • <Car size={10} /> {c.vehicle || "-"}</p>
-                        <p className="text-[10px] text-slate-500 mt-1">{c.count} bills • {c.bills.join(", ")}</p>
-                      </div>
-                      <p className="font-black text-amber-400 text-base">{fmt(c.total)}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Full Table */}
+            {/* ✅ CREDITORS TABLE - Day Summary eke yata table eka ma */}
             <div className="rounded-2xl border border-amber-500/20 bg-[#0B1226] p-5">
-              <h3 className="font-bold uppercase tracking-wider">All Creditors • {filtered.length} Records</h3>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><CreditCard size={14} className="text-amber-400" /> Creditors • {date === "all" ? "All Dates" : date} • {filtered.length} Customers</h3>
+                  <p className="text-[10px] text-slate-500 mt-1">Credit karapu okkoma customer la - Total {fmt(totalCredit)}</p>
+                </div>
+              </div>
+
               {filtered.length === 0 ? <p className="py-8 text-center text-slate-500">Creditors la na.</p> : (
                 <div className="overflow-x-auto mt-4">
-                  <table className="w-full text-left min-w-[1100px]">
-                    <thead><tr className="border-b border-white/[0.06] text-[10px] uppercase text-slate-500"><th className="py-3">Creditor</th><th className="py-3">Branch</th><th className="py-3">Bill No</th><th className="py-3">Product / Item</th><th className="py-3">Date</th><th className="py-3">Promise Date</th><th className="py-3 text-right">Amount</th><th className="py-3 text-right">Paid</th><th className="py-3 text-right">Discount</th><th className="py-3 text-right">Credit</th></tr></thead>
+                  <table className="w-full text-left min-w-[720px]">
+                    <thead><tr className="border-b border-white/[0.06] text-[10px] uppercase text-slate-500"><th className="py-3">Creditor (Customer)</th><th className="py-3">Branch</th><th className="py-3">Bill No</th><th className="py-3">Product</th><th className="py-3">Promise Date</th><th className="py-3">Credit Amount</th><th className="py-3 text-right">Total</th></tr></thead>
                     <tbody>
-                      {filtered.map((c: any) => {
-                        const inc: any = getIncomeByBill(c);
-                        const up = numeric(inc?.unit_price ?? inc?.unitPrice);
-                        const qty = numeric(inc?.quantity);
-                        const amt = inc ? (up > 0 && qty > 0 ? up * qty : numeric(inc.amount)) : numeric(c.credit_amount);
-                        const paid = numeric(inc?.paid || 0);
-                        const discount = Math.max(0, amt - paid);
+                      {filtered.map((r: any) => {
+                        const overdue = isOverdue(r);
                         return (
-                          <tr key={c.id} className="border-b border-white/[0.04]">
-                            <td className="py-3"><p className="font-bold flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center font-black">{String(c.customer_name || "?").charAt(0).toUpperCase()}</span>{c.customer_name}</p><p className="text-[10px] text-slate-400 flex items-center gap-1 mt-1"><Phone size={10} /> {c.contact_number || "-"} • <Car size={10} /> {c.vehicle_number || "-"}</p></td>
-                            <td className="py-3 font-bold">{getBranchName(c)}</td>
-                            <td className="py-3 font-bold">{c.bill_number || "-"}</td>
-                            <td className="py-3">{c.product_name || inc?.name || "-"}</td>
-                            <td className="py-3 text-slate-400">{getCreditDate(c)}</td>
-                            <td className="py-3">{String(c.promise_date || "").slice(0, 10) || "-"}</td>
-                            <td className="py-3 text-right font-black text-red-400">LKR {amt.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                            <td className="py-3 text-right font-black text-emerald-400">LKR {paid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                            <td className="py-3 text-right font-black text-amber-400">LKR {discount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                            <td className="py-3 text-right font-black text-amber-400">LKR {numeric(c.credit_amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                          <tr key={r.id} className="border-b border-white/[0.04]">
+                            <td className="py-3">
+                              <p className="font-bold flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center font-black">{String(r.customer_name || "?").charAt(0).toUpperCase()}</span>{r.customer_name}</p>
+                              <p className="text-[10px] text-slate-400 flex items-center gap-1 mt-1"><Phone size={10} /> {r.contact_number || "-"} • <Car size={10} /> {r.vehicle_number || "-"}</p>
+                              {overdue && <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 text-red-400 text-[9px] font-bold"><AlertTriangle size={9} /> Overdue</span>}
+                            </td>
+                            <td className="py-3 font-bold">{r._branchName}</td>
+                            <td className="py-3 font-bold">{r.bill_number || "-"}</td>
+                            <td className="py-3">{r.product_name || "-"}</td>
+                            <td className="py-3">{r._promise || "-"}</td>
+                            <td className="py-3 text-right font-black text-amber-400">{fmt(r._credit)}</td>
+                            <td className="py-3 text-right">{fmt(r._total)}</td>
                           </tr>
                         );
                       })}
                     </tbody>
-                    <tfoot><tr className="font-black"><td colSpan={6} className="py-3 text-right">Total ({filtered.length})</td><td className="py-3 text-right text-red-400">{fmt(totalAmountForFiltered)}</td><td className="py-3 text-right text-emerald-400">{fmt(totalPaidForFiltered)}</td><td className="py-3 text-right text-amber-400">{fmt(totalAmountForFiltered - totalPaidForFiltered > 0 ? totalAmountForFiltered - totalPaidForFiltered : 0)}</td><td className="py-3 text-right text-amber-400">{fmt(totalCredit)}</td></tr></tfoot>
+                    <tfoot><tr className="font-black"><td colSpan={5} className="py-3 text-right">Total Credit ({filtered.length})</td><td className="py-3 text-right text-amber-400">{fmt(totalCredit)}</td><td className="py-3 text-right">{fmt(totalAmount)}</td></tr></tfoot>
                   </table>
                 </div>
               )}
