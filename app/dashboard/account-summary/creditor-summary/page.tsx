@@ -5,22 +5,49 @@ import { Calendar, CreditCard, Building2, Loader2, Search, Download, Phone, Car,
 
 const fmt = (n: number) => `LKR ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const numeric = (v: any) => Number(v ?? 0) || 0;
-const parseData = (r: any): any[] => Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : Array.isArray(r?.rows) ? r.rows : [];
 
-// ✅ Oyage API eka - /api/sales_credits
+// ✅ MONA SHAPE EKAKIN AWATH ARRAY EKA HOYANA PARSER EKA
+const parseAny = (r: any): any[] => {
+  if (!r) return [];
+  if (Array.isArray(r)) return r;
+  if (Array.isArray(r?.data)) return r.data;
+  if (Array.isArray(r?.rows)) return r.rows;
+  if (Array.isArray(r?.branches)) return r.branches;
+  if (Array.isArray(r?.result)) return r.result;
+  if (Array.isArray(r?.branch)) return r.branch;
+  // nested: { data: { branches: [...] } } wage
+  if (r?.data && typeof r.data === "object") {
+    if (Array.isArray(r.data.branches)) return r.data.branches;
+    if (Array.isArray(r.data.data)) return r.data.data;
+    if (Array.isArray(r.data.rows)) return r.data.rows;
+  }
+  return [];
+};
+
 const fetchCreditsByBranch = async (branchId: string): Promise<any[]> => {
   try {
     const res = await fetch(`/api/sales_credits?branch_id=${encodeURIComponent(branchId)}`, { cache: "no-store" });
+    const j = await res.json().catch(() => null);
+    console.log("CREDITS:", branchId, j);
     if (!res.ok) return [];
-    return parseData(await res.json().catch(() => null));
+    return parseAny(j);
   } catch { return []; }
 };
+
 const fetchBranches = async (): Promise<any[]> => {
-  try {
-    const res = await fetch(`/api/branch`, { cache: "no-store" });
-    if (!res.ok) return [];
-    return parseData(await res.json().catch(() => null));
-  } catch { return []; }
+  // ✅ Day Summary / wena page wala wada karana okkoma endpoint try karanawa
+  const urls = [`/api/branch`, `/api/branches`, `/api/branch/list`, `/api/branches/list`];
+  for (const u of urls) {
+    try {
+      const res = await fetch(u, { cache: "no-store" });
+      if (!res.ok) continue;
+      const j = await res.json().catch(() => null);
+      console.log("BRANCH API:", u, j);
+      const arr = parseAny(j);
+      if (arr.length > 0) return arr;
+    } catch {}
+  }
+  return [];
 };
 
 export default function CreditorSummaryPage() {
@@ -32,25 +59,36 @@ export default function CreditorSummaryPage() {
   const [credits, setCredits] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [allDates, setAllDates] = useState<string[]>([]);
+  const [debug, setDebug] = useState("");
 
   const fetchAll = useCallback(async () => {
     setIsLoading(true);
+    setDebug("");
     try {
       const bData = await fetchBranches();
-      let branchList: any[] = bData.map((b: any) => ({ id: String(b.id ?? b.branch_id), branch_name: b.branchName || b.bName || b.branch_name || b.name || `Branch ${b.id}` }));
+      // ✅ Branch eke id / name mona field ekakin awath gannawa
+      let branchList: any[] = bData.map((b: any) => ({
+        id: String(b.id ?? b.branch_id ?? b.branchId ?? b.branchID ?? b.code ?? b.branch_code ?? ""),
+        branch_name: b.branchName || b.bName || b.branch_name || b.name || b.branch || b.title || `Branch ${b.id ?? b.branch_id}`,
+      })).filter((b: any) => b.id && b.id !== "undefined" && b.id !== "null" && b.id !== "");
       branchList = Array.from(new Map(branchList.map((b: any) => [String(b.id), b])).values());
       setBranches(branchList);
+
+      if (branchList.length === 0) {
+        setDebug("Branch list eka empty! F12 > Console eke BRANCH API kiyala thiyena eka screenshot ekak ewanna. /api/branch eken enne monada kiyala balanna ona.");
+        setCredits([]);
+        return;
+      }
+
       const ids = branchList.map((b: any) => String(b.id)).filter(Boolean);
       const getName = (id: any) => branchList.find((x: any) => String(x.id) === String(id))?.branch_name || `Branch ${id}`;
 
-      // ✅ /api/sales_credits - okkoma branch walin
       const chunks = await Promise.all(ids.map(async (id) => {
         const rows = await fetchCreditsByBranch(id);
         return rows.map((r: any) => ({
           ...r,
           _branchId: String(r.branch_id ?? r.branchId ?? id),
           _branchName: getName(String(r.branch_id ?? r.branchId ?? id)),
-          // ✅ API eken ena fields normalise karanawa
           _credit: numeric(r.credit_amount),
           _total: numeric(r.total_amount) > 0 ? numeric(r.total_amount) : numeric(r.credit_amount),
           _paid: numeric(r.paid_amount),
@@ -64,6 +102,7 @@ export default function CreditorSummaryPage() {
         if (seen.has(k)) return; seen.add(k); all.push(r);
       });
       setCredits(all);
+      if (all.length === 0) setDebug(`Branch ${branchList.length}k hoyagatta, habai /api/sales_credits eken data awe naa. F12 > Console eke CREDITS kiyala thiyena eka balanna.`);
       setAllDates(Array.from(new Set(all.map((r: any) => r._date).filter(Boolean))).sort().reverse().slice(0, 30));
     } finally { setIsLoading(false); }
   }, []);
@@ -121,13 +160,15 @@ export default function CreditorSummaryPage() {
           </div>
         </div>
 
+        {debug && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-[12px] text-red-300">{debug}</div>}
+
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/[0.06] bg-[#0B1226] p-4">
           <div className="flex items-center gap-2"><Calendar size={14} className="text-slate-400" />
             <select value={date} onChange={e => setDate(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Dates</option>{allDates.map(d => <option key={d} value={d}>{d}</option>)}</select>
             <input type="date" value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none" />
           </div>
           <div className="flex items-center gap-2"><Building2 size={14} className="text-slate-400" />
-            <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Branches</option>{branches.map((b: any) => <option key={b.id} value={String(b.id)}>{b.branch_name}</option>)}</select>
+            <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Branches ({branches.length})</option>{branches.map((b: any) => <option key={b.id} value={String(b.id)}>{b.branch_name}</option>)}</select>
           </div>
           <div className="flex items-center gap-2"><Filter size={14} className="text-slate-400" />
             <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none">
@@ -162,7 +203,6 @@ export default function CreditorSummaryPage() {
               </div>
             </div>
 
-            {/* ✅ CREDITORS TABLE - Day Summary eke yata table eka ma */}
             <div className="rounded-2xl border border-amber-500/20 bg-[#0B1226] p-5">
               <div className="flex items-center justify-between">
                 <div>
