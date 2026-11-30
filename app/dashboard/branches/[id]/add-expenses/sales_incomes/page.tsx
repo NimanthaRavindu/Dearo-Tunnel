@@ -146,7 +146,9 @@ function SalesIncomesContent() {
   }, [formData.unit_price, formData.quantity]);
   const calculatedPaid = useMemo(() => Number(formData.paid || 0), [formData.paid]);
   const calculatedCredit = useMemo(() => Number(formData.credit || 0), [formData.credit]);
-  const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid - calculatedCredit), [calculatedAmount, calculatedPaid, calculatedCredit]);
+
+  // ✅ FINAL RULE 1: Discount = Amount - Paid ONLY. Credit eka mekata sambandha naa.
+  const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid), [calculatedAmount, calculatedPaid]);
   const calculatedPayable = useMemo(() => calculatedPaid + calculatedCredit, [calculatedPaid, calculatedCredit]);
 
   const filteredIncomes = incomes.filter((item) => {
@@ -197,7 +199,6 @@ function SalesIncomesContent() {
   const getCreditByBill = (billNo?: string, item?: SalesIncomeItem) => {
     if (!billNo || billNo === "-") return undefined;
     const itemDate = item ? String(item.date || "").slice(0, 10) : "";
-    // ✅ EDIT FIX: Date eka match wenne naththam date check eka ain karala bill eken witharak hoyanna
     const byBillAndDate = credits.find((c) => {
       if (String(c.bill_number || "").trim().toLowerCase() !== String(billNo).trim().toLowerCase()) return false;
       const cDate = String(c.created_date || "").slice(0, 10);
@@ -223,9 +224,7 @@ function SalesIncomesContent() {
       return true;
     });
     if (matched.length === 0) {
-      // Credit table eke naa, eth income row eke credit thiyenawanam eka ganna
       if (Number(item.credit || 0) > 0) return Number(item.credit || 0);
-      // Date mismatch nisa hoyaganna bari unoth bill eken witharak hoyanna
       const byBillOnly = credits.filter((c) => String(c.bill_number || "").trim().toLowerCase() === billNo);
       if (byBillOnly.length > 0) return Number(byBillOnly[0].credit_amount || 0);
       return Number(item.credit || 0);
@@ -267,7 +266,8 @@ function SalesIncomesContent() {
   const totalPaid = filteredIncomes.reduce((total, item) => total + Number(item.paid ?? 0), 0);
   const totalCreditTop = matchedCreditTotal;
   const totalAmount = totalAmountRaw;
-  const totalDiscount = Math.max(0, totalAmountRaw - totalPaid - totalCreditTop);
+  // ✅ FINAL RULE 1: Total Discount = Total Amount - Total Paid
+  const totalDiscount = Math.max(0, totalAmountRaw - totalPaid);
 
   const getCreditStatus = (promiseDate: string) => {
     const d = (promiseDate || "").slice(0, 10);
@@ -310,7 +310,8 @@ function SalesIncomesContent() {
     const creditRec = getCreditByBill(billNo, item);
     const creditAmt = getCreditAmountForItem(item);
     const amt = getAmountForItem(item);
-    const discountVal = Math.max(0, amt - Number(item.paid || 0) - creditAmt);
+    // ✅ Discount = Amount - Paid ONLY
+    const discountVal = Math.max(0, amt - Number(item.paid || 0));
     setEditingRowId(String(item.id));
     setRowEditData({
       bill_number: billNo,
@@ -338,7 +339,7 @@ function SalesIncomesContent() {
 
   const handleRowInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    if (name === "discount") return; // ✅ Discount edit karanna ba
+    if (name === "discount") return;
     setRowEditData((prev) => {
       const next = { ...prev, [name]: value };
       if (name === "unit_price" || name === "quantity") {
@@ -346,11 +347,11 @@ function SalesIncomesContent() {
         const qty = Number(name === "quantity" ? value : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
       }
-      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity" || name === "credit") {
+      // ✅ FINAL RULE 2: Credit wenas kalama Discount wenas wenne naa. Paid / Amount wenas kalama witharak Discount wenas wenawa.
+      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
         const amt = Number(next.amount) || 0;
         const paid = Number(name === "paid" ? value : prev.paid) || 0;
-        const credit = Number(name === "credit" ? value : prev.credit) || 0;
-        next.discount = String(Math.max(0, amt - paid - credit));
+        next.discount = String(Math.max(0, amt - paid));
       }
       return next;
     });
@@ -358,7 +359,7 @@ function SalesIncomesContent() {
   };
 
   const handleRowNumberChange = (name: keyof RowEditData, v: string) => {
-    if (name === "discount") return; // ✅ Discount edit karanna ba
+    if (name === "discount") return;
     setRowEditData((prev) => {
       const next = { ...prev, [name]: v } as RowEditData;
       if (name === "unit_price" || name === "quantity") {
@@ -366,11 +367,11 @@ function SalesIncomesContent() {
         const qty = Number(name === "quantity" ? v : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
       }
-      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity" || name === "credit") {
+      // ✅ FINAL RULE 2: Credit wenas kalama Discount wenas wenne naa.
+      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
         const amt = Number(next.amount) || 0;
         const paid = Number(name === "paid" ? v : prev.paid) || 0;
-        const credit = Number(name === "credit" ? v : prev.credit) || 0;
-        next.discount = String(Math.max(0, amt - paid - credit));
+        next.discount = String(Math.max(0, amt - paid));
       }
       return next;
     });
@@ -386,7 +387,6 @@ function SalesIncomesContent() {
     }));
   };
 
-  // ✅ EDIT FIX - Me function eka witharak replace unoth athi, eth full file eke thiyenawa
   const handleSaveRow = async () => {
     if (!editingRowId) return;
     const bill_number = rowEditData.bill_number.trim();
@@ -394,23 +394,19 @@ function SalesIncomesContent() {
     const unit_price = Number(rowEditData.unit_price);
     const quantity = Number(rowEditData.quantity);
     const amount = Number(rowEditData.amount);
-    let paid = Number(rowEditData.paid);
-    let credit = Number(rowEditData.credit);
+    const paid = Number(rowEditData.paid);
+    // ✅ Credit = MANUAL - oya type karapu agaya ma save wenawa, auto wenas wenne naa
+    const credit = Number(rowEditData.credit);
+    // ✅ Discount = Amount - Paid ONLY
+    const discount = Math.max(0, amount - paid);
 
     if (!name || !rowEditData.date || !rowEditData.unit_price || !rowEditData.quantity) {
       setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return;
     }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
+    // ✅ Edit eke Credit eka block karanne naa - paraṇa data thibboth aith save wenna one nisa. Aluth entry eke witharak check karanawa.
 
-    // ✅ Paraṇa data wala Paid + Credit > Amount unoth block karanne naa, Credit eka auto fix karanawa
-    if (paid + credit > amount) {
-      credit = Math.max(0, amount - paid);
-      setRowEditData((prev) => ({ ...prev, credit: String(credit), discount: "0" }));
-    }
-    const discount = Math.max(0, amount - paid - credit);
-
-    // ✅ Duplicate bill check - thamanwa ain karala
     if (bill_number) {
       const dup = incomes.find((i) => String(i.id) !== String(editingRowId) && String(i.bill_number || i.billNumber || "").trim().toLowerCase() === bill_number.toLowerCase() && String(i.date || "").slice(0, 10) === rowEditData.date);
       if (dup) { setErrorMessage(`Bill ${bill_number} already exists on ${rowEditData.date}!`); return; }
@@ -418,7 +414,6 @@ function SalesIncomesContent() {
 
     try {
       setIsRowSaving(true); setErrorMessage("");
-      // 1. Income eka save karanna - meka thamai main eka
       const response = await fetch("/api/expences/sales-incomes", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -427,7 +422,6 @@ function SalesIncomesContent() {
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) throw new Error(result.error || "Failed to update sales income.");
 
-      // 2. Credit eka - fail wunath Income eka ain wenne naa
       try {
         const customerName = rowEditData.customer_name.trim() || "Unknown";
         if (rowEditData.credit_id) {
@@ -514,7 +508,9 @@ function SalesIncomesContent() {
     const quantity = Number(formData.quantity);
     const paid = calculatedPaid;
     const amount = calculatedAmount;
+    // ✅ Discount = Amount - Paid
     const discount = calculatedDiscountForm;
+    // ✅ Credit = MANUAL
     const credit = calculatedCredit;
 
     if (!branchId || !name || !formData.date || !formData.unit_price || !formData.quantity) {
@@ -522,7 +518,8 @@ function SalesIncomesContent() {
     }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
-    if (paid + credit > amount) { setErrorMessage("Paid + Credit cannot be greater than Amount."); return; }
+    // ✅ Aluth entry ekedi Credit eka Discount ekata wada wadi nam block karanawa
+    if (credit > discount) { setErrorMessage("Credit eka Discount (Amount - Paid) ta wada wadi wenna ba."); return; }
 
     if (bill_number) {
       const dup = incomes.find((i) => String(i.bill_number || i.billNumber || "").trim().toLowerCase() === bill_number.toLowerCase() && String(i.date || "").slice(0, 10) === formData.date);
@@ -649,7 +646,7 @@ function SalesIncomesContent() {
               <button type="button" onClick={handleAutoCredit} className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2">Auto Fill: Amount - Paid = LKR {(Math.max(0, calculatedAmount - calculatedPaid)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</button>
               <p className="text-[10px] text-slate-500">Paid LKR {calculatedPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit LKR {calculatedCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })} = LKR {calculatedPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
             </div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - Auto = Amount - Paid - Credit</label><div className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 font-black text-sm">LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
+            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - Auto = Amount - Paid</label><div className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 font-black text-sm">LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
             <div className="sm:col-span-2 lg:col-span-4 flex justify-end gap-2 mt-2">
               <button type="button" onClick={handleOpenCreditPage} className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-amber-500/20 active:scale-95"><CreditCard size={14} /><span>Add Credit Details</span></button>
               <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 text-white font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed bg-red-600 hover:bg-red-500 shadow-red-600/20">{isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}<span>{isSubmitting ? "Saving..." : "Save Income Entry"}</span></button>
@@ -675,10 +672,10 @@ function SalesIncomesContent() {
 
           {!isLoading && filteredIncomes.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid - Credit</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala (Manual)</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
             </div>
           )}
 
@@ -692,7 +689,8 @@ function SalesIncomesContent() {
                     const creditRec = getCreditByBill(billNo, item);
                     const creditAmt = getCreditAmountForItem(item);
                     const amt = getAmountForItem(item);
-                    const rowDiscount = Math.max(0, amt - Number(item.paid || 0) - creditAmt);
+                    // ✅ Discount = Amount - Paid ONLY
+                    const rowDiscount = Math.max(0, amt - Number(item.paid || 0));
                     const isEditingRow = String(editingRowId) === String(item.id);
 
                     if (isEditingRow) {
@@ -775,7 +773,7 @@ function SalesIncomesContent() {
               <p className="text-[10px] text-slate-500 mt-1">{filteredCredits.length} records • Total Credit LKR {creditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} • <span className="text-red-400">{creditOverdueCount} Overdue</span> • <span className="text-red-400">Overdue LKR {creditOverdueAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span></p>
             </div>
             <div className="flex items-center gap-2">
-              <button onClick={() => setShowCredits(!showCredits)} className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-[10px] font-bold">{showCredits ? "Hide" : "Show"}</button>
+              <button type="button" onClick={() => setShowCredits(!showCredits)} className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-[10px] font-bold">{showCredits ? "Hide" : "Show"}</button>
               <input value={creditSearch} onChange={(e) => setCreditSearch(e.target.value)} placeholder="Search customer / vehicle / bill..." className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl focus:border-amber-500/60 focus:outline-none w-56" />
               <button type="button" onClick={handleOpenCreditPage} className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl flex items-center gap-1.5"><Plus size={13} /> Add Credit</button>
             </div>
