@@ -73,13 +73,14 @@ const FALLBACK_PRICES: ProductPrice[] = [
 function getToday(): string { return new Date().toISOString().split("T")[0]; }
 
 function NoSpinnerInput({
-  value, onChange, placeholder, name, className = "",
+  value, onChange, placeholder, name, className = "", disabled = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   name?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <input
@@ -89,6 +90,7 @@ function NoSpinnerInput({
       name={name}
       value={value}
       placeholder={placeholder}
+      disabled={disabled}
       onChange={(e) => {
         const v = e.target.value.replace(/[^0-9.]/g, "");
         if (v.split(".").length > 2) return;
@@ -98,7 +100,7 @@ function NoSpinnerInput({
       onKeyDown={(e) => {
         if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
       }}
-      className={`no-spinner ${className}`}
+      className={`no-spinner ${className} ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
     />
   );
 }
@@ -144,8 +146,6 @@ function SalesIncomesContent() {
   }, [formData.unit_price, formData.quantity]);
   const calculatedPaid = useMemo(() => Number(formData.paid || 0), [formData.paid]);
   const calculatedCredit = useMemo(() => Number(formData.credit || 0), [formData.credit]);
-
-  // ✅ FIX 1: Discount = Amount - Paid - Credit (Credit ekath Discount widiyata ganna epa)
   const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid - calculatedCredit), [calculatedAmount, calculatedPaid, calculatedCredit]);
   const calculatedPayable = useMemo(() => calculatedPaid + calculatedCredit, [calculatedPaid, calculatedCredit]);
 
@@ -197,22 +197,23 @@ function SalesIncomesContent() {
   const getCreditByBill = (billNo?: string, item?: SalesIncomeItem) => {
     if (!billNo || billNo === "-") return undefined;
     const itemDate = item ? String(item.date || "").slice(0, 10) : "";
-    return credits.find((c) => {
+    // ✅ EDIT FIX: Date eka match wenne naththam date check eka ain karala bill eken witharak hoyanna
+    const byBillAndDate = credits.find((c) => {
       if (String(c.bill_number || "").trim().toLowerCase() !== String(billNo).trim().toLowerCase()) return false;
       const cDate = String(c.created_date || "").slice(0, 10);
       if (itemDate && cDate && itemDate !== cDate) return false;
       return true;
     });
+    if (byBillAndDate) return byBillAndDate;
+    return credits.find((c) => String(c.bill_number || "").trim().toLowerCase() === String(billNo).trim().toLowerCase());
   };
 
-  // ✅ FIX 2: Eka bill ekata credit 1i ganna - duplicate income row ekak thibboth 2weni ekata 0
   const getCreditAmountForItem = (item: SalesIncomeItem) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return Number(item.credit || 0);
-    // Me bill eke palaweni income row eka witharak credit eka ganna
     const firstRowForBill = filteredIncomes.find((x) => String(x.bill_number || x.billNumber || "").trim().toLowerCase() === billNo && String(x.date || "").slice(0, 10) === String(item.date || "").slice(0, 10));
     if (firstRowForBill && String(firstRowForBill.id) !== String(item.id)) {
-      return 0; // Duplicate income row - credit eka aaye ganna epa
+      return 0;
     }
     const itemDate = String(item.date || "").slice(0, 10);
     const matched = credits.filter((c) => {
@@ -221,8 +222,14 @@ function SalesIncomesContent() {
       if (itemDate && cDate && itemDate !== cDate) return false;
       return true;
     });
-    if (matched.length === 0) return Number(item.credit || 0);
-    // Eka bill ekata credit records 2k thibboth palaweni eka witharak ganna
+    if (matched.length === 0) {
+      // Credit table eke naa, eth income row eke credit thiyenawanam eka ganna
+      if (Number(item.credit || 0) > 0) return Number(item.credit || 0);
+      // Date mismatch nisa hoyaganna bari unoth bill eken witharak hoyanna
+      const byBillOnly = credits.filter((c) => String(c.bill_number || "").trim().toLowerCase() === billNo);
+      if (byBillOnly.length > 0) return Number(byBillOnly[0].credit_amount || 0);
+      return Number(item.credit || 0);
+    }
     return Number(matched[0].credit_amount || 0);
   };
 
@@ -240,32 +247,26 @@ function SalesIncomesContent() {
   const creditOverdueCount = useMemo(() => filteredCredits.filter((r) => (r.promise_date || "").slice(0, 10) < getToday()).length, [filteredCredits]);
   const creditOverdueAmount = useMemo(() => filteredCredits.filter((r) => (r.promise_date || "").slice(0, 10) < getToday()).reduce((t, r) => t + Number(r.credit_amount || 0), 0), [filteredCredits]);
 
-  // ✅ FIX 3: Orphan = (1) Bill eka incomes wala naathi ewa + (2) Eka bill ekata 2weni credit eka
   const orphanCredits = useMemo(() => {
     const billKeys = new Set(filteredIncomes.map((i) => `${String(i.bill_number || i.billNumber || "").trim().toLowerCase()}|${String(i.date || "").slice(0, 10)}`));
     const seenBill = new Set<string>();
     return filteredCredits.filter((c) => {
       const b = String(c.bill_number || "").trim().toLowerCase();
       const key = `${b}|${String(c.created_date || "").slice(0, 10)}`;
-      if (!b || b === "-" || !billKeys.has(key)) return true; // Bill eka naa
-      if (seenBill.has(key)) return true; // 2weni credit eka = orphan
+      if (!b || b === "-" || !billKeys.has(key)) return true;
+      if (seenBill.has(key)) return true;
       seenBill.add(key);
       return false;
     });
   }, [filteredCredits, filteredIncomes]);
 
-  // ✅ FIX 4: Matched = Total Credit - Orphan (Table eken 2 parak ganna epa)
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c) => t + Number(c.credit_amount || 0), 0), [orphanCredits]);
   const matchedCreditTotal = useMemo(() => Math.max(0, creditTotal - orphanCreditTotal), [creditTotal, orphanCreditTotal]);
 
-  // ✅ FIX 5: TOTALS - Hariyata
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   const totalPaid = filteredIncomes.reduce((total, item) => total + Number(item.paid ?? 0), 0);
-  // Total Credit = Matched witharak (Orphan ain karala) - nathnam total eka double wenawa
   const totalCreditTop = matchedCreditTotal;
-  // Total Amount = Amount tika ekathuwa (Paid + Credit newei)
   const totalAmount = totalAmountRaw;
-  // Discount = Amount - Paid - Credit
   const totalDiscount = Math.max(0, totalAmountRaw - totalPaid - totalCreditTop);
 
   const getCreditStatus = (promiseDate: string) => {
@@ -337,6 +338,7 @@ function SalesIncomesContent() {
 
   const handleRowInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
+    if (name === "discount") return; // ✅ Discount edit karanna ba
     setRowEditData((prev) => {
       const next = { ...prev, [name]: value };
       if (name === "unit_price" || name === "quantity") {
@@ -356,6 +358,7 @@ function SalesIncomesContent() {
   };
 
   const handleRowNumberChange = (name: keyof RowEditData, v: string) => {
+    if (name === "discount") return; // ✅ Discount edit karanna ba
     setRowEditData((prev) => {
       const next = { ...prev, [name]: v } as RowEditData;
       if (name === "unit_price" || name === "quantity") {
@@ -383,6 +386,7 @@ function SalesIncomesContent() {
     }));
   };
 
+  // ✅ EDIT FIX - Me function eka witharak replace unoth athi, eth full file eke thiyenawa
   const handleSaveRow = async () => {
     if (!editingRowId) return;
     const bill_number = rowEditData.bill_number.trim();
@@ -390,20 +394,23 @@ function SalesIncomesContent() {
     const unit_price = Number(rowEditData.unit_price);
     const quantity = Number(rowEditData.quantity);
     const amount = Number(rowEditData.amount);
-    const paid = Number(rowEditData.paid);
-    const credit = Number(rowEditData.credit);
-    const discount = Math.max(0, amount - paid - credit);
+    let paid = Number(rowEditData.paid);
+    let credit = Number(rowEditData.credit);
 
     if (!name || !rowEditData.date || !rowEditData.unit_price || !rowEditData.quantity) {
       setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return;
     }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
-    if (paid + credit > amount) { setErrorMessage("Paid + Credit cannot be greater than Amount."); return; }
-    if (credit > 0 && !rowEditData.customer_name.trim()) {
-      setErrorMessage("Credit > 0 nam Customer Name eka danna ona."); return;
+
+    // ✅ Paraṇa data wala Paid + Credit > Amount unoth block karanne naa, Credit eka auto fix karanawa
+    if (paid + credit > amount) {
+      credit = Math.max(0, amount - paid);
+      setRowEditData((prev) => ({ ...prev, credit: String(credit), discount: "0" }));
     }
-    // ✅ Duplicate bill check on Edit - Thaman newei wena row ekak
+    const discount = Math.max(0, amount - paid - credit);
+
+    // ✅ Duplicate bill check - thamanwa ain karala
     if (bill_number) {
       const dup = incomes.find((i) => String(i.id) !== String(editingRowId) && String(i.bill_number || i.billNumber || "").trim().toLowerCase() === bill_number.toLowerCase() && String(i.date || "").slice(0, 10) === rowEditData.date);
       if (dup) { setErrorMessage(`Bill ${bill_number} already exists on ${rowEditData.date}!`); return; }
@@ -411,55 +418,48 @@ function SalesIncomesContent() {
 
     try {
       setIsRowSaving(true); setErrorMessage("");
+      // 1. Income eka save karanna - meka thamai main eka
       const response = await fetch("/api/expences/sales-incomes", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: editingRowId, branch_id: branchId, bill_number: bill_number || null, name, date: rowEditData.date, unit_price, quantity, amount, discount, paid, credit }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.success) throw new Error(result.error || "Failed to update sales income.");
 
-      if (rowEditData.credit_id) {
-        const cres = await fetch("/api/expences/sales-credits", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: rowEditData.credit_id,
-            branch_id: branchId,
-            bill_number: bill_number || null,
-            product_name: name,
-            customer_name: rowEditData.customer_name.trim(),
-            contact_number: rowEditData.contact_number.trim(),
-            vehicle_number: rowEditData.vehicle_number.trim(),
-            promise_date: rowEditData.promise_date || null,
-            credit_amount: credit,
-            total_amount: amount,
-            paid_amount: paid,
-            created_date: rowEditData.date,
-          }),
-        });
-        const cresult = await cres.json().catch(() => ({}));
-        if (!cres.ok || (cresult && cresult.success === false)) throw new Error(cresult.error || "Failed to update credit record.");
-      } else if (credit > 0 && rowEditData.customer_name.trim()) {
-        const cres = await fetch("/api/expences/sales-credits", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            branch_id: branchId,
-            bill_number: bill_number || null,
-            product_name: name,
-            customer_name: rowEditData.customer_name.trim(),
-            contact_number: rowEditData.contact_number.trim(),
-            vehicle_number: rowEditData.vehicle_number.trim(),
-            promise_date: rowEditData.promise_date || null,
-            credit_amount: credit,
-            total_amount: amount,
-            paid_amount: paid,
-            created_date: rowEditData.date,
-          }),
-        });
-        const cresult = await cres.json().catch(() => ({}));
-        if (!cres.ok || (cresult && cresult.success === false)) throw new Error(cresult.error || "Failed to create credit record.");
+      // 2. Credit eka - fail wunath Income eka ain wenne naa
+      try {
+        const customerName = rowEditData.customer_name.trim() || "Unknown";
+        if (rowEditData.credit_id) {
+          if (credit > 0) {
+            await fetch("/api/expences/sales-credits", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: rowEditData.credit_id, branch_id: branchId, bill_number: bill_number || null,
+                product_name: name, customer_name: customerName,
+                contact_number: rowEditData.contact_number.trim(), vehicle_number: rowEditData.vehicle_number.trim(),
+                promise_date: rowEditData.promise_date || null, credit_amount: credit,
+                total_amount: amount, paid_amount: paid, created_date: rowEditData.date,
+              }),
+            });
+          } else {
+            await fetch(`/api/expences/sales-credits?id=${encodeURIComponent(rowEditData.credit_id)}`, { method: "DELETE" });
+          }
+        } else if (credit > 0) {
+          await fetch("/api/expences/sales-credits", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              branch_id: branchId, bill_number: bill_number || null, product_name: name,
+              customer_name: customerName, contact_number: rowEditData.contact_number.trim(),
+              vehicle_number: rowEditData.vehicle_number.trim(), promise_date: rowEditData.promise_date || null,
+              credit_amount: credit, total_amount: amount, paid_amount: paid, created_date: rowEditData.date,
+            }),
+          });
+        }
+      } catch (creditErr) {
+        console.error("Credit update failed (income saved):", creditErr);
       }
 
       setEditingRowId(null);
@@ -467,7 +467,10 @@ function SalesIncomesContent() {
       setSuccessMessage(`Updated: Bill ${bill_number} | Amount LKR ${amount.toFixed(2)} | Paid LKR ${paid.toFixed(2)} | Credit LKR ${credit.toFixed(2)} | Discount LKR ${discount.toFixed(2)}`);
       window.setTimeout(() => setSuccessMessage(""), 4000);
       await fetchSalesIncomes(); await fetchCredits();
-    } catch (error) { setErrorMessage(error instanceof Error ? error.message : "Failed to update."); }
+    } catch (error) {
+      console.error("SaveRow failed:", error);
+      setErrorMessage(error instanceof Error ? error.message : "Failed to update.");
+    }
     finally { setIsRowSaving(false); }
   };
 
@@ -521,12 +524,11 @@ function SalesIncomesContent() {
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
     if (paid + credit > amount) { setErrorMessage("Paid + Credit cannot be greater than Amount."); return; }
 
-    // ✅ FIX 6: Duplicate bill check - Double click / double save nawaththanawa
     if (bill_number) {
       const dup = incomes.find((i) => String(i.bill_number || i.billNumber || "").trim().toLowerCase() === bill_number.toLowerCase() && String(i.date || "").slice(0, 10) === formData.date);
       if (dup) { setErrorMessage(`Bill ${bill_number} already exists on ${formData.date}! Duplicate bill hadanna ba.`); return; }
     }
-    if (isSubmitting) return; // Double submit block
+    if (isSubmitting) return;
 
     try {
       setIsSubmitting(true); setErrorMessage("");
@@ -690,7 +692,6 @@ function SalesIncomesContent() {
                     const creditRec = getCreditByBill(billNo, item);
                     const creditAmt = getCreditAmountForItem(item);
                     const amt = getAmountForItem(item);
-                    // ✅ FIX: Discount = Amount - Paid - Credit
                     const rowDiscount = Math.max(0, amt - Number(item.paid || 0) - creditAmt);
                     const isEditingRow = String(editingRowId) === String(item.id);
 
@@ -705,7 +706,7 @@ function SalesIncomesContent() {
                           <td className="py-3 px-2"><NoSpinnerInput name="amount" value={rowEditData.amount} onChange={(v) => handleRowNumberChange("amount", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="paid" value={rowEditData.paid} onChange={(v) => handleRowNumberChange("paid", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="credit" value={rowEditData.credit} onChange={(v) => handleRowNumberChange("credit", v)} className={inputCls} /></td>
-                          <td className="py-3 px-2"><NoSpinnerInput name="discount" value={rowEditData.discount} onChange={(v) => handleRowNumberChange("discount", v)} className={inputCls} /></td>
+                          <td className="py-3 px-2"><NoSpinnerInput name="discount" value={rowEditData.discount} onChange={(v) => handleRowNumberChange("discount", v)} className={inputCls} disabled={true} /></td>
                           <td className="py-3 px-2">
                             <div className="space-y-1.5 min-w-[160px]">
                               <input name="customer_name" value={rowEditData.customer_name} onChange={handleRowInputChange} className={inputCls} placeholder="Customer Name" />
@@ -717,8 +718,8 @@ function SalesIncomesContent() {
                           </td>
                           <td className="py-3 px-2 text-center">
                             <div className="flex flex-col gap-1.5">
-                              <button onClick={handleSaveRow} disabled={isRowSaving} className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-black uppercase disabled:opacity-50">{isRowSaving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save</button>
-                              <button onClick={handleCancelRowEdit} disabled={isRowSaving} className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-[10px] font-black uppercase"><X size={12} /> Cancel</button>
+                              <button type="button" onClick={handleSaveRow} disabled={isRowSaving} className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-black uppercase disabled:opacity-50">{isRowSaving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save</button>
+                              <button type="button" onClick={handleCancelRowEdit} disabled={isRowSaving} className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-[10px] font-black uppercase"><X size={12} /> Cancel</button>
                             </div>
                           </td>
                         </tr>
@@ -750,10 +751,10 @@ function SalesIncomesContent() {
                             <Link href={`/dashboard/branches/${branchId}/add-expenses/sales_incomes/${item.id}`} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 border border-slate-700 text-slate-300 rounded-lg text-[10px] font-black uppercase hover:bg-white hover:text-black transition-all">
                               <Eye size={12} /> View
                             </Link>
-                            <button onClick={() => handleEditRow(item)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-600/20 border border-blue-500/40 text-blue-300 rounded-lg text-[10px] font-black uppercase hover:bg-blue-600 hover:text-white transition-all">
+                            <button type="button" onClick={() => handleEditRow(item)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-600/20 border border-blue-500/40 text-blue-300 rounded-lg text-[10px] font-black uppercase hover:bg-blue-600 hover:text-white transition-all">
                               <Pencil size={12} /> Edit
                             </button>
-                            <button onClick={() => setDeleteId(String(item.id))} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-red-600/20 border border-red-500/40 text-red-300 rounded-lg text-[10px] font-black uppercase hover:bg-red-600 hover:text-white transition-all">
+                            <button type="button" onClick={() => setDeleteId(String(item.id))} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-red-600/20 border border-red-500/40 text-red-300 rounded-lg text-[10px] font-black uppercase hover:bg-red-600 hover:text-white transition-all">
                               <Trash2 size={12} /> Delete
                             </button>
                           </div>
@@ -761,7 +762,6 @@ function SalesIncomesContent() {
                       </tr>
                     );
                   })}
-                  {/* ✅ FIX: Orphan rows main table eken ain kala - ewa total ekata ganneth naa, table ekata pennanneth naa. Orphan tika yata Credit section eke witharak pennanawa. */}
                 </tbody>
               </table>
             </div>
@@ -777,7 +777,7 @@ function SalesIncomesContent() {
             <div className="flex items-center gap-2">
               <button onClick={() => setShowCredits(!showCredits)} className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-[10px] font-bold">{showCredits ? "Hide" : "Show"}</button>
               <input value={creditSearch} onChange={(e) => setCreditSearch(e.target.value)} placeholder="Search customer / vehicle / bill..." className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl focus:border-amber-500/60 focus:outline-none w-56" />
-              <button onClick={handleOpenCreditPage} className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl flex items-center gap-1.5"><Plus size={13} /> Add Credit</button>
+              <button type="button" onClick={handleOpenCreditPage} className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl flex items-center gap-1.5"><Plus size={13} /> Add Credit</button>
             </div>
           </div>
           {showCredits && (
@@ -801,7 +801,7 @@ function SalesIncomesContent() {
                           <td className="py-3 px-4"><span className={`px-2 py-1 rounded-full border text-[10px] font-bold ${st.cls}`}>{st.label}</span></td>
                           <td className="py-3 px-4 text-right font-black text-amber-400">LKR {Number(r.credit_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                           <td className="py-3 px-4 text-right"><p className="text-slate-300">LKR {Number(r.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-emerald-400">Paid LKR {Number(r.paid_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></td>
-                          <td className="py-3 px-4 text-center"><button onClick={() => handleDeleteCredit(r.id)} className="p-2 text-slate-400 hover:text-red-400 border border-slate-800 rounded-lg"><X size={13} /></button></td>
+                          <td className="py-3 px-4 text-center"><button type="button" onClick={() => handleDeleteCredit(r.id)} className="p-2 text-slate-400 hover:text-red-400 border border-slate-800 rounded-lg"><X size={13} /></button></td>
                         </tr>
                       );
                     })}
@@ -834,8 +834,8 @@ function SalesIncomesContent() {
               </div>
             )}
             <div className="flex gap-2">
-              <button onClick={() => setDeleteId(null)} disabled={isDeleting} className="flex-1 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl font-bold">Cancel</button>
-              <button onClick={handleDelete} disabled={isDeleting} className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-500 rounded-xl font-bold flex items-center justify-center gap-2 disabled:opacity-50">{isDeleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Yes, Delete</button>
+              <button type="button" onClick={() => setDeleteId(null)} disabled={isDeleting} className="flex-1 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl font-bold">Cancel</button>
+              <button type="button" onClick={handleDelete} disabled={isDeleting} className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-500 rounded-xl font-bold flex items-center justify-center gap-2 disabled:opacity-50">{isDeleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Yes, Delete</button>
             </div>
           </div>
         </div>
