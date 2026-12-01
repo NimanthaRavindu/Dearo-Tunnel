@@ -44,14 +44,19 @@ const getExpDate = (r: any) => String(
 
 const getRecordBranchId = (r: any) => String(r.branchId ?? r.branch_id ?? r.branch ?? r.branchID ?? "");
 
-// ✅ Amount = Unit x Qty, Discount = Amount - Paid
+// ✅ FIX 1: Amount = Unit x Qty, Credit eka cap karanawa, Discount = Amount - Paid - Credit
 const calcAmount = (item: any) => {
   const up = numeric(item.unit_price ?? item.unitPrice);
   const qty = numeric(item.quantity);
   if (up > 0 && qty > 0) return up * qty;
   return numeric(item.amount);
 };
-const calcDiscount = (item: any) => Math.max(0, calcAmount(item) - numeric(item.paid));
+const getSafeCredit = (item: any) => {
+  const amt = calcAmount(item);
+  const paid = numeric(item.paid);
+  return Math.min(numeric(item.credit ?? 0), Math.max(0, amt - paid));
+};
+const calcDiscount = (item: any) => Math.max(0, calcAmount(item) - numeric(item.paid) - getSafeCredit(item));
 
 export default function DaySummaryPage() {
   const [date, setDate] = useState("all");
@@ -96,18 +101,21 @@ export default function DaySummaryPage() {
       const summaryChunks = await Promise.all(summaryPromises);
       const summaryData = summaryChunks.flat();
 
+      // ✅ FIX 2: summary API eken ena Paid / Credit / Discount okkoma gannawa - 0 karanne naa
       const normalizedSummary = summaryData.map((r: any) => {
         const paid = numeric(r.totalPaid ?? r.total_paid ?? r.paid ?? r.paid_amount ?? 0);
+        const credit = numeric(r.totalCredit ?? r.total_credit ?? r.credit ?? 0);
+        const discount = numeric(r.totalDiscount ?? r.total_discount ?? r.discount ?? 0);
         const bid = String(r._forcedBranchId || getRecordBranchId(r) || r.branchId || r.branch_id || "");
         return {
           branchId: bid,
           branchName: getName(bid, r.branchName || r.branch_name),
           date: String(r.date || "").slice(0, 10),
           paid,
-          credit: 0,
-          income: paid,
-          amount: paid,
-          discount: 0,
+          credit,
+          income: paid + credit,
+          amount: paid + credit,
+          discount,
           count: numeric(r.entriesCount ?? r.entries_count ?? 0),
         };
       }).filter((r: any) => r.branchId && r.date);
@@ -246,38 +254,15 @@ export default function DaySummaryPage() {
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [detailedIncomes, date, branchFilter, search]);
 
-  // ✅ FIX: Credit eka than 1kin witharak - income eke MANUAL credit eken
-  // Duplicate bill ekata credit eka 1 parai - palaweni row ekata witharak
-  const getCreditAmountForItem = (item: any) => {
-    const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
-    if (!billNo || billNo === "-") return Number(item.credit || 0);
-    const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
-    const itemDate = String(item.date || "").slice(0, 10);
-    // Same bill + same date + same branch thiyena palaweni row eka mekada?
-    const firstRow = filteredDetailedIncomes.find((x: any) => {
-      if (String(x.bill_number || x.billNumber || "").trim().toLowerCase() !== billNo) return false;
-      if (String(x.date || "").slice(0, 10) !== itemDate) return false;
-      const xb = String(x._branchId || getRecordBranchId(x) || "");
-      if (itemBranch && xb && itemBranch !== xb) return false;
-      return true;
-    });
-    if (firstRow && String(firstRow.id) !== String(item.id)) return 0; // Duplicate row - aaye ganna epa
-
-    const matched = credits.filter((c: any) => {
-      if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
-      const cBranch = String(c._branchId || getRecordBranchId(c) || "");
-      if (itemBranch && cBranch && itemBranch !== cBranch) return false;
-      const cDate = getCreditDateStr(c);
-      if (itemDate && cDate && itemDate !== cDate) return false;
-      return true;
-    });
-    if (matched.length === 0) return Number(item.credit || 0); // Manual credit - credits table eke naa
-    const fromCreditTable = matched.reduce((t, c: any) => t + numeric(c.credit_amount), 0);
-    const manual = Number(item.credit || 0);
-    return Math.max(fromCreditTable, manual); // Dekama thiyenawanam wadi eka, double karanne naa
-  };
+  // ✅ FIX 3: Credit eka sales_incomes.credit eken ma gannawa - sales_credits table eken aaye ganna epa
+  // sales_incomes.credit eka dan sales_credits walin sync wela thiyenne. E nisa bill_number match, Math.max, duplicate logic okkoma ain kala
+  const getCreditAmountForItem = (item: any) => getSafeCredit(item);
 
   const getCreditByBill = (item: any) => {
+    if (item.id) {
+      const byId = credits.find((c: any) => String(c.sales_income_id) === String(item.id));
+      if (byId) return byId;
+    }
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return undefined;
     const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
@@ -292,20 +277,26 @@ export default function DaySummaryPage() {
     });
   };
 
-  const matchedCreditTotal = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getCreditAmountForItem(r), 0), [filteredDetailedIncomes, credits]);
+  // ✅ FIX 4: TOTAL CREDIT = Sales Incomes page eke Total Credit eka ma - Matched + Orphan newei
+  // Orphan tika Total eke ekathu karanne naa - ewa Sales Incomes eke naa nisa match wenne naa
+  const totalCredit = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getCreditAmountForItem(r), 0), [filteredDetailedIncomes]);
+  const matchedCreditTotal = totalCredit;
+
+  // Orphan - pennanna witharak, Total eke ganna epa
   const orphanCredits = useMemo(() => {
-    const billNos = new Set(filteredDetailedIncomes.map((i: any) => String(i.bill_number || i.billNumber || "").trim().toLowerCase()));
+    const incomeIds = new Set(filteredDetailedIncomes.map((i: any) => String(i.id)));
     return filteredCredits.filter((c: any) => {
+      if (c.sales_income_id && incomeIds.has(String(c.sales_income_id))) return false;
       const b = String(c.bill_number || "").trim().toLowerCase();
-      return !b || b === "-" || !billNos.has(b);
+      if (b && b !== "-") {
+        const hasIncome = filteredDetailedIncomes.some((i: any) => String(i.bill_number || i.billNumber || "").trim().toLowerCase() === b);
+        if (hasIncome) return false;
+      }
+      return true;
     });
   }, [filteredCredits, filteredDetailedIncomes]);
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c: any) => t + numeric(c.credit_amount), 0), [orphanCredits]);
 
-  // ✅ FIX: TOTAL CREDIT = Matched + Orphan - meka thamai ekama source eka
-  const totalCredit = useMemo(() => matchedCreditTotal + orphanCreditTotal, [matchedCreditTotal, orphanCreditTotal]);
-
-  // ✅ FIX: dayRows wala credit ekatath income walin ena eka ma use karanawa - credits table eken newei
   const creditByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
     filteredDetailedIncomes.forEach((item: any) => {
@@ -315,15 +306,8 @@ export default function DaySummaryPage() {
       const key = `${d}|${bid}`;
       map.set(key, (map.get(key) || 0) + getCreditAmountForItem(item));
     });
-    orphanCredits.forEach((c: any) => {
-      const d = getCreditDateStr(c);
-      const bid = getBranchKey(c);
-      if (!d || !bid) return;
-      const key = `${d}|${bid}`;
-      map.set(key, (map.get(key) || 0) + numeric(c.credit_amount));
-    });
     return map;
-  }, [filteredDetailedIncomes, orphanCredits, credits]);
+  }, [filteredDetailedIncomes]);
 
   const creditCountByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
@@ -337,9 +321,10 @@ export default function DaySummaryPage() {
     return map;
   }, [filteredCredits]);
 
+  // ✅ FIX 5: Discount eka filteredDetailedIncomes walin - date / branch filter eka apply wenawa
   const discountByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
-    detailedIncomes.forEach((item: any) => {
+    filteredDetailedIncomes.forEach((item: any) => {
       const d = String(item.date || "").slice(0, 10);
       const bid = String(item._branchId || getRecordBranchId(item) || "");
       if (!d || !bid) return;
@@ -347,7 +332,7 @@ export default function DaySummaryPage() {
       map.set(key, (map.get(key) || 0) + calcDiscount(item));
     });
     return map;
-  }, [detailedIncomes]);
+  }, [filteredDetailedIncomes]);
 
   const dayRows = useMemo(() => {
     const map = new Map<string, any>();
@@ -385,8 +370,8 @@ export default function DaySummaryPage() {
     }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.branchName).localeCompare(String(b.branchName)));
   }, [summaryRows, creditByDateBranch, creditCountByDateBranch, branchFilter, expenseRows, date, credits, discountByDateBranch]);
 
-  const totalPaid = useMemo(() => dayRows.reduce((t, r) => t + numeric(r.paid), 0), [dayRows]);
-  // totalCredit uda FIX eken enawa - dayRows walin gananne naa
+  // ✅ FIX 6: Total Paid / Total Credit dekema Sales Incomes walin - dayRows walin newei
+  const totalPaid = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid), 0), [filteredDetailedIncomes]);
   const totalIncome = useMemo(() => totalPaid + totalCredit, [totalPaid, totalCredit]);
   const totalDiscount = useMemo(() => dayRows.reduce((t, r) => t + r.discount, 0), [dayRows]);
   const totalCreditFromCreditors = useMemo(() => creditorRows.reduce((t, r) => t + numeric(r.credit_amount), 0), [creditorRows]);
@@ -402,7 +387,9 @@ export default function DaySummaryPage() {
   const getAmountForItem = (item: any) => calcAmount(item);
   const getDiscountForItem = (item: any) => calcDiscount(item);
 
-  const detailTotalAmount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getAmountForItem(r), 0), [filteredDetailedIncomes]);
+  // ✅ FIX 7: detailTotalAmount = Paid + Credit - SUM(Amount) newei
+  // Meeka thamai Sales Incomes page eke Total Amount Card eke agaya
+  const detailTotalAmount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid) + getCreditAmountForItem(r), 0), [filteredDetailedIncomes]);
   const detailTotalPaid = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid), 0), [filteredDetailedIncomes]);
   const detailTotalCredit = useMemo(() => totalCredit, [totalCredit]);
   const detailTotalDiscount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getDiscountForItem(r), 0), [filteredDetailedIncomes]);
@@ -424,7 +411,7 @@ export default function DaySummaryPage() {
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"><Receipt size={18} /></span>
               Day Summary
             </h1>
-            <p className="mt-1 text-slate-400">Total Income = Total Paid + Total Credit • Net Balance = Total Income - Total Expenses • Discount = Amount - Paid</p>
+            <p className="mt-1 text-slate-400">Total Income = Total Paid + Total Credit • Net Balance = Total Income - Total Expenses • Discount = Amount - Paid - Credit</p>
             {allDates.length > 0 && <p className="mt-2 text-[11px] text-slate-300">DB eke data thiyena dates: {allDates.map(d => <button key={d} onClick={() => setDate(d)} className="mx-1 px-2 py-1 bg-slate-800 rounded-lg text-white font-bold hover:bg-emerald-600">{d}</button>)}</p>}
           </div>
           <div className="flex gap-2">
@@ -461,12 +448,12 @@ export default function DaySummaryPage() {
               <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.05] p-5">
                 <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase flex items-center gap-2"><CreditCard size={13} /> Total Credit • {date === "all" ? "All Dates" : date}</p>
                 <p className="mt-3 text-2xl font-black text-amber-400">{fmt(totalCredit)}</p>
-                <p className="mt-1 text-[10px] text-slate-500">Matched {fmt(matchedCreditTotal)} + Orphan {fmt(orphanCreditTotal)} • {creditorRows.length} creditors</p>
+                <p className="mt-1 text-[10px] text-slate-500">Sales Incomes Credit wala ekathuwa • Orphan {fmt(orphanCreditTotal)} Total eke naa • {creditorRows.length} creditors</p>
               </div>
               <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
                 <p className="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Total Income • Paid + Credit</p>
                 <p className="mt-3 text-2xl font-black text-white">{fmt(totalIncome)}</p>
-                <p className="mt-1 text-[10px] text-slate-500">Total Paid {fmt(totalPaid)} + Total Credit {fmt(totalCredit)}</p>
+                <p className="mt-1 text-[10px] text-slate-500">Total Paid {fmt(totalPaid)} + Total Credit {fmt(totalCredit)} = Sales Incomes Total Amount</p>
               </div>
               <div className="rounded-2xl border border-red-500/20 bg-red-500/[0.05] p-5">
                 <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase flex items-center gap-2"><TrendingDown size={13} /> Total Expenses • {date === "all" ? "All Dates" : date}</p>
@@ -493,28 +480,28 @@ export default function DaySummaryPage() {
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-blue-500/20 bg-blue-500/5 px-4 py-4 text-center">
                     <span className="rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Paid</span><span className="block text-base font-black text-emerald-400">{fmt(totalPaid)}</span><span className="block text-[10px] text-slate-500">{totalBills} bills</span></span>
                     <span className="text-xl font-black text-slate-400"><Plus size={18} /></span>
-                    <span className="rounded-xl bg-amber-500/15 border border-amber-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Credit</span><span className="block text-base font-black text-amber-400">{fmt(totalCredit)}</span><span className="block text-[10px] text-slate-500">{creditorRows.length} creditors</span></span>
+                    <span className="rounded-xl bg-amber-500/15 border border-amber-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Credit</span><span className="block text-base font-black text-amber-400">{fmt(totalCredit)}</span><span className="block text-[10px] text-slate-500">Sales Incomes Credit</span></span>
                     <span className="text-xl font-black text-slate-400"><Equal size={18} /></span>
-                    <span className="rounded-xl bg-blue-500/15 border border-blue-500/40 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Income</span><span className="block text-base font-black text-white">{fmt(totalIncome)}</span><span className="block text-[10px] text-slate-500">Paid + Credit</span></span>
+                    <span className="rounded-xl bg-blue-500/15 border border-blue-500/40 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Income</span><span className="block text-base font-black text-white">{fmt(totalIncome)}</span><span className="block text-[10px] text-slate-500">Sales Incomes Total Amount</span></span>
                   </div>
-                  <p className="mt-3 text-[11px] text-slate-500">📌 Total Paid enne sales_incomes Paid eken • Total Credit enne Matched + Orphan walin • Double count wenne naa</p>
+                  <p className="mt-3 text-[11px] text-slate-500">📌 Total Paid + Total Credit enne sales_incomes walin ma - sales_credits table eken aaye ganna epa • Orphan Credit Total eke naa</p>
                 </>
               )}
             </div>
 
             <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
               <div className="flex items-center justify-between">
-                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><Receipt size={14} className="text-red-400" /> Registered Sales Incomes Ledger</h3><p className="text-[10px] text-slate-500 mt-1">{filteredDetailedIncomes.length} records found • Matched Credit {fmt(matchedCreditTotal)} + Bill nathi Credit {fmt(orphanCreditTotal)} = Total Credit {fmt(detailTotalCredit)}</p></div>
+                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><Receipt size={14} className="text-red-400" /> Registered Sales Incomes Ledger</h3><p className="text-[10px] text-slate-500 mt-1">{filteredDetailedIncomes.length} records found • Total Credit {fmt(detailTotalCredit)} = Sales Incomes Credit • Orphan {fmt(orphanCreditTotal)} Total eke naa</p></div>
                 <button onClick={() => setShowSalesIncomes(!showSalesIncomes)} className="px-3 py-2 bg-slate-900 border border-white/10 rounded-xl text-[10px] font-bold">{showSalesIncomes ? "Hide" : "Show"}</button>
               </div>
               {showSalesIncomes && (
                 <>
                   {filteredDetailedIncomes.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-4">
-                      <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {detailTotalAmountAfterDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid + Credit</p></div>
+                      <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {detailTotalAmountAfterDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid + Credit = Sales Incomes Total Amount</p></div>
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {detailTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-                      <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Sales Incomes Credit wala ekathuwa</p></div>
+                      <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid - Credit</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
                     </div>
                   )}
                   {filteredDetailedIncomes.length === 0 ? <p className="py-8 text-center text-slate-500">No sales income records found.</p> : (
@@ -556,7 +543,7 @@ export default function DaySummaryPage() {
                             <tr key={`orphan-${c.id}`} className="border-b border-amber-500/20 bg-amber-500/[0.04]">
                               <td className="py-3 font-bold text-amber-300">{c.bill_number || "-"}</td>
                               <td className="py-3"><p className="font-bold flex items-center gap-2"><Building2 size={13} className="text-cyan-400" /> {getBranchName(c)}</p></td>
-                              <td className="py-3 font-bold text-amber-300">Credit Only - Bill Not Found</td>
+                              <td className="py-3 font-bold text-amber-300">Credit Only - Bill Not Found - Total eke naa</td>
                               <td className="py-3 text-slate-400">{getCreditDateStr(c)}</td>
                               <td className="py-3 text-right">-</td>
                               <td className="py-3 text-right">-</td>
@@ -572,7 +559,7 @@ export default function DaySummaryPage() {
                             </tr>
                           ))}
                         </tbody>
-                        <tfoot><tr className="font-black"><td colSpan={6} className="py-3 text-right">Total ({filteredDetailedIncomes.length + orphanCredits.length})</td><td className="py-3 text-right text-red-400">LKR {detailTotalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td className="py-3 text-right text-emerald-400">LKR {detailTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td className="py-3 text-right text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td className="py-3 text-right text-amber-400">LKR {detailTotalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td /></tr></tfoot>
+                        <tfoot><tr className="font-black"><td colSpan={6} className="py-3 text-right">Total ({filteredDetailedIncomes.length}) + Orphan ({orphanCredits.length}) pennanawa witharak</td><td className="py-3 text-right text-red-400">LKR {detailTotalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td className="py-3 text-right text-emerald-400">LKR {detailTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td className="py-3 text-right text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td className="py-3 text-right text-amber-400">LKR {detailTotalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td /></tr></tfoot>
                       </table>
                     </div>
                   )}
@@ -595,7 +582,7 @@ export default function DaySummaryPage() {
 
             <div className="rounded-2xl border border-amber-500/20 bg-[#0B1226] p-5">
               <div className="flex items-center justify-between">
-                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><CreditCard size={14} className="text-amber-400" /> Creditors • {date === "all" ? "All Dates" : date} • {creditorRows.length} Customers</h3><p className="text-[10px] text-slate-500 mt-1">Credit karapu okkoma customer la - Total {fmt(totalCreditFromCreditors)}</p></div>
+                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><CreditCard size={14} className="text-amber-400" /> Creditors • {date === "all" ? "All Dates" : date} • {creditorRows.length} Customers</h3><p className="text-[10px] text-slate-500 mt-1">Credit karapu okkoma customer la - me list eke Total {fmt(totalCreditFromCreditors)} - Day Summary Total Credit eka meka newei, eka Sales Incomes Credit eka</p></div>
                 <button onClick={() => setShowCreditors(!showCreditors)} className="px-3 py-2 bg-slate-900 border border-white/10 rounded-xl text-[10px] font-bold">{showCreditors ? "Hide" : "Show"}</button>
               </div>
               {showCreditors && (creditorRows.length === 0 ? <p className="py-8 text-center text-slate-500">Creditors la na.</p> : (
@@ -603,7 +590,7 @@ export default function DaySummaryPage() {
                   <table className="w-full text-left min-w-[720px]">
                     <thead><tr className="border-b border-white/[0.06] text-[10px] uppercase text-slate-500"><th className="py-3">Creditor (Customer)</th><th className="py-3">Branch</th><th className="py-3">Bill No</th><th className="py-3">Product</th><th className="py-3">Promise Date</th><th className="py-3">Credit Amount</th><th className="py-3 text-right">Total</th></tr></thead>
                     <tbody>{creditorRows.map(r => (<tr key={r.id} className="border-b border-white/[0.04]"><td className="py-3"><p className="font-bold flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center font-black">{String(r.customer_name || "?").charAt(0).toUpperCase()}</span>{r.customer_name}</p><p className="text-[10px] text-slate-400 flex items-center gap-1 mt-1"><Phone size={10} /> {r.contact_number || "-"} • <Car size={10} /> {r.vehicle_number || "-"}</p></td><td className="py-3 font-bold">{getBranchName(r)}</td><td className="py-3 font-bold">{r.bill_number || "-"}</td><td className="py-3">{r.product_name || "-"}</td><td className="py-3">{String(r.promise_date || "").slice(0, 10) || "-"}</td><td className="py-3 text-right font-black text-amber-400">{fmt(numeric(r.credit_amount))}</td><td className="py-3 text-right">{fmt(numeric(r.total_amount))}</td></tr>))}</tbody>
-                    <tfoot><tr className="font-black"><td colSpan={5} className="py-3 text-right">Total Credit ({creditorRows.length})</td><td className="py-3 text-right text-amber-400">{fmt(totalCreditFromCreditors)}</td><td /></tr></tfoot>
+                    <tfoot><tr className="font-black"><td colSpan={5} className="py-3 text-right">Total Creditors List ({creditorRows.length}) - meka info ekak witharak</td><td className="py-3 text-right text-amber-400">{fmt(totalCreditFromCreditors)}</td><td /></tr></tfoot>
                   </table>
                 </div>
               ))}
