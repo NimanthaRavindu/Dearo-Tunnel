@@ -46,13 +46,40 @@ async function checkPaidColumn(): Promise<boolean> {
   return hasPaidColumn ?? false;
 }
 
-// ✅ Table eke thiyena credit eka ma gannawa. Aaye hadanne naa.
+// ✅ Discount eka DB eke thiyena eka ganna epa - aaye hadanawa
+// Amount = Unit x Qty, Discount = Amount - Paid - Credit
 function normalizeRow(r: any) {
-  const amount = Number(r.amount || 0);
-  const discount = Number(r.discount ?? 0);
+  const unit_price = Number(r.unit_price || 0);
+  const quantity = Number(r.quantity || 0);
+  const amount = unit_price > 0 && quantity > 0 ? unit_price * quantity : Number(r.amount || 0);
   const paid = Number(r.paid ?? 0);
   const credit = Number(r.credit ?? 0);
-  return { amount, discount, paid, credit };
+  const safeCredit = Math.min(credit, Math.max(0, amount - paid));
+  const safePaid = Math.min(paid, amount);
+  const discount = Math.max(0, amount - safePaid - safeCredit);
+  return { amount, discount, paid: safePaid, credit: safeCredit };
+}
+
+// ✅ Validation + Discount calculation - POST / PUT dekema
+function validateAndCompute(body: SalesIncomeRequestBody) {
+  const unit_price = Number(body.unit_price ?? 0);
+  const quantity = Number(body.quantity ?? 0);
+  let amount = Number(body.amount);
+  if (!Number.isFinite(amount) || amount === 0) amount = unit_price * quantity;
+  const paid = Number(body.paid ?? 0);
+  const credit = Number(body.credit ?? 0);
+
+  if (!Number.isFinite(unit_price) || unit_price < 0) return { error: "Unit price must be valid." };
+  if (!Number.isFinite(quantity) || quantity <= 0) return { error: "Quantity must be > 0." };
+  if (!Number.isFinite(amount) || amount < 0) return { error: "Amount must be valid." };
+  if (!Number.isFinite(paid) || paid < 0) return { error: "Paid must be valid." };
+  if (paid > amount) return { error: "Paid cannot be greater than Amount." };
+  if (!Number.isFinite(credit) || credit < 0) return { error: "Credit must be valid." };
+  // ✅ Paid + Credit > Amount wenna ba - id 178, 196 wuna waradda
+  if (paid + credit > amount) return { error: `Paid (${paid}) + Credit (${credit}) = ${paid + credit} cannot be greater than Amount (${amount}).` };
+  // ✅ Discount eka user gen ganna epa - API eke ma hadanawa
+  const discount = Math.max(0, amount - paid - credit);
+  return { unit_price, quantity, amount, paid, credit, discount };
 }
 
 export async function GET(request: Request) {
@@ -88,7 +115,8 @@ export async function GET(request: Request) {
         let grandTotal = 0; let grandCredit = 0; let grandDiscount = 0; let grandPaid = 0;
         const data = rows.map((r: any) => {
           const { amount, discount, paid, credit } = normalizeRow(r);
-          grandTotal += amount; grandCredit += credit; grandDiscount += discount; grandPaid += paid;
+          // ✅ grandTotal = Paid + Credit - Amount eken newei
+          grandTotal += paid + credit; grandCredit += credit; grandDiscount += discount; grandPaid += paid;
           return {
             id: String(r.id),
             bill_number: r.bill_number ?? null,
@@ -114,10 +142,12 @@ export async function GET(request: Request) {
       const [rows]: any = await db.query(summaryQuery, params);
       let grandTotal = 0; let grandCredit = 0; let grandDiscount = 0; let grandPaid = 0;
       const data = rows.map((row: any) => {
-        const totalAmount = Number(row.total_amount || 0);
-        const totalDiscount = Number(row.total_discount || 0);
+        const totalAmountRaw = Number(row.total_amount || 0);
         const totalPaid = Number(row.total_paid || 0);
         const totalCredit = Number(row.total_credit || 0);
+        // ✅ Summary eke Total Amount = Paid + Credit
+        const totalAmount = totalPaid + totalCredit;
+        const totalDiscount = Math.max(0, totalAmountRaw - totalPaid - totalCredit);
         grandTotal += totalAmount; grandCredit += totalCredit; grandDiscount += totalDiscount; grandPaid += totalPaid;
         return {
           branchId: String(row.branch_id), branchName: row.branch_name, branch_name: row.branch_name,
@@ -162,23 +192,13 @@ export async function POST(request: Request) {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const date = typeof body.date === "string" ? body.date : "";
     const branchId = body.branch_id !== undefined && body.branch_id !== null ? String(body.branch_id) : extractBranchId(request);
-    const unit_price = Number(body.unit_price ?? 0);
-    const quantity = Number(body.quantity ?? 0);
-    let amount = Number(body.amount);
-    if (!Number.isFinite(amount) || amount === 0) amount = unit_price * quantity;
-    const discount = Number(body.discount ?? 0);
-    const paid = Number(body.paid ?? 0);
-    const credit = Number(body.credit ?? 0);
     if (!branchId || !name || !date) return NextResponse.json({ success: false, error: "Missing required fields: branch_id, name, date." }, { status: 400 });
     if (!isValidDate(date)) return NextResponse.json({ success: false, error: "Invalid date format. Use YYYY-MM-DD." }, { status: 400 });
-    if (!Number.isFinite(unit_price) || unit_price < 0) return NextResponse.json({ success: false, error: "Unit price must be valid." }, { status: 400 });
-    if (!Number.isFinite(quantity) || quantity <= 0) return NextResponse.json({ success: false, error: "Quantity must be > 0." }, { status: 400 });
-    if (!Number.isFinite(amount) || amount < 0) return NextResponse.json({ success: false, error: "Amount must be valid." }, { status: 400 });
-    if (!Number.isFinite(discount) || discount < 0) return NextResponse.json({ success: false, error: "Discount must be valid." }, { status: 400 });
-    if (discount > amount) return NextResponse.json({ success: false, error: "Discount cannot be greater than the total amount." }, { status: 400 });
-    if (!Number.isFinite(paid) || paid < 0) return NextResponse.json({ success: false, error: "Paid must be valid." }, { status: 400 });
-    if (paid > amount) return NextResponse.json({ success: false, error: "Paid cannot be greater than Amount." }, { status: 400 });
-    if (!Number.isFinite(credit) || credit < 0) return NextResponse.json({ success: false, error: "Credit must be valid." }, { status: 400 });
+
+    const computed = validateAndCompute(body);
+    if ("error" in computed) return NextResponse.json({ success: false, error: computed.error }, { status: 400 });
+    const { unit_price, quantity, amount, paid, credit, discount } = computed as any;
+
     const hasPaid = await checkPaidColumn();
     let insertQuery: string; let insertParams: any[];
     if (hasPaid) {
@@ -204,22 +224,14 @@ export async function PUT(request: Request) {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const date = typeof body.date === "string" ? body.date : "";
     const branchId = body.branch_id !== undefined && body.branch_id !== null ? String(body.branch_id) : extractBranchId(request);
-    const unit_price = Number(body.unit_price ?? 0);
-    const quantity = Number(body.quantity ?? 0);
-    let amount = Number(body.amount);
-    if (!Number.isFinite(amount) || amount === 0) amount = unit_price * quantity;
-    const discount = Number(body.discount ?? 0);
-    const paid = Number(body.paid ?? 0);
-    const credit = Number(body.credit ?? 0);
     if (!id) return NextResponse.json({ success: false, error: "ID is required for update." }, { status: 400 });
     if (!name || !date) return NextResponse.json({ success: false, error: "Missing required fields: name, date." }, { status: 400 });
     if (!isValidDate(date)) return NextResponse.json({ success: false, error: "Invalid date format. Use YYYY-MM-DD." }, { status: 400 });
-    if (!Number.isFinite(unit_price) || unit_price < 0) return NextResponse.json({ success: false, error: "Unit price must be valid." }, { status: 400 });
-    if (!Number.isFinite(quantity) || quantity <= 0) return NextResponse.json({ success: false, error: "Quantity must be > 0." }, { status: 400 });
-    if (!Number.isFinite(amount) || amount < 0) return NextResponse.json({ success: false, error: "Amount must be valid." }, { status: 400 });
-    if (!Number.isFinite(discount) || discount < 0 || discount > amount) return NextResponse.json({ success: false, error: "Discount cannot be greater than Amount." }, { status: 400 });
-    if (!Number.isFinite(paid) || paid < 0 || paid > amount) return NextResponse.json({ success: false, error: "Paid cannot be greater than Amount." }, { status: 400 });
-    if (!Number.isFinite(credit) || credit < 0) return NextResponse.json({ success: false, error: "Credit must be valid." }, { status: 400 });
+
+    const computed = validateAndCompute(body);
+    if ("error" in computed) return NextResponse.json({ success: false, error: computed.error }, { status: 400 });
+    const { unit_price, quantity, amount, paid, credit, discount } = computed as any;
+
     const hasPaid = await checkPaidColumn();
     let updateQuery: string; let updateParams: any[];
     if (hasPaid) {
