@@ -44,13 +44,14 @@ const getExpDate = (r: any) => String(
 
 const getRecordBranchId = (r: any) => String(r.branchId ?? r.branch_id ?? r.branch ?? r.branchID ?? "");
 
-// ✅ Amount = Unit x Qty, Discount = Amount - Paid
+// ✅ Amount = Unit x Qty
 const calcAmount = (item: any) => {
   const up = numeric(item.unit_price ?? item.unitPrice);
   const qty = numeric(item.quantity);
   if (up > 0 && qty > 0) return up * qty;
   return numeric(item.amount);
 };
+// ✅ Row Discount = Amount - Paid (row eke pennanna)
 const calcDiscount = (item: any) => Math.max(0, calcAmount(item) - numeric(item.paid));
 
 export default function DaySummaryPage() {
@@ -253,7 +254,6 @@ export default function DaySummaryPage() {
     if (!billNo || billNo === "-") return Number(item.credit || 0);
     const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
     const itemDate = String(item.date || "").slice(0, 10);
-    // Same bill + same date + same branch thiyena palaweni row eka mekada?
     const firstRow = filteredDetailedIncomes.find((x: any) => {
       if (String(x.bill_number || x.billNumber || "").trim().toLowerCase() !== billNo) return false;
       if (String(x.date || "").slice(0, 10) !== itemDate) return false;
@@ -261,7 +261,7 @@ export default function DaySummaryPage() {
       if (itemBranch && xb && itemBranch !== xb) return false;
       return true;
     });
-    if (firstRow && String(firstRow.id) !== String(item.id)) return 0; // Duplicate row - aaye ganna epa
+    if (firstRow && String(firstRow.id) !== String(item.id)) return 0;
 
     const matched = credits.filter((c: any) => {
       if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
@@ -271,10 +271,10 @@ export default function DaySummaryPage() {
       if (itemDate && cDate && itemDate !== cDate) return false;
       return true;
     });
-    if (matched.length === 0) return Number(item.credit || 0); // Manual credit - credits table eke naa
+    if (matched.length === 0) return Number(item.credit || 0);
     const fromCreditTable = matched.reduce((t, c: any) => t + numeric(c.credit_amount), 0);
     const manual = Number(item.credit || 0);
-    return Math.max(fromCreditTable, manual); // Dekama thiyenawanam wadi eka, double karanne naa
+    return Math.max(fromCreditTable, manual);
   };
 
   const getCreditByBill = (item: any) => {
@@ -302,10 +302,8 @@ export default function DaySummaryPage() {
   }, [filteredCredits, filteredDetailedIncomes]);
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c: any) => t + numeric(c.credit_amount), 0), [orphanCredits]);
 
-  // ✅ FIX: TOTAL CREDIT = Matched + Orphan - meka thamai ekama source eka
   const totalCredit = useMemo(() => matchedCreditTotal + orphanCreditTotal, [matchedCreditTotal, orphanCreditTotal]);
 
-  // ✅ FIX: dayRows wala credit ekatath income walin ena eka ma use karanawa - credits table eken newei
   const creditByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
     filteredDetailedIncomes.forEach((item: any) => {
@@ -337,17 +335,22 @@ export default function DaySummaryPage() {
     return map;
   }, [filteredCredits]);
 
+  // ✅ FIXED: Discount = Amount - Paid - Credit (Total eke)
   const discountByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
-    detailedIncomes.forEach((item: any) => {
+    filteredDetailedIncomes.forEach((item: any) => {
       const d = String(item.date || "").slice(0, 10);
       const bid = String(item._branchId || getRecordBranchId(item) || "");
       if (!d || !bid) return;
       const key = `${d}|${bid}`;
-      map.set(key, (map.get(key) || 0) + calcDiscount(item));
+      const amt = calcAmount(item);
+      const paid = numeric(item.paid);
+      const cred = getCreditAmountForItem(item);
+      const disc = Math.max(0, amt - paid - cred);
+      map.set(key, (map.get(key) || 0) + disc);
     });
     return map;
-  }, [detailedIncomes]);
+  }, [filteredDetailedIncomes, credits]);
 
   const dayRows = useMemo(() => {
     const map = new Map<string, any>();
@@ -379,6 +382,7 @@ export default function DaySummaryPage() {
       if (discountByDateBranch.has(key)) row.discount = discountByDateBranch.get(key) || 0;
     });
     return Array.from(map.values()).map(r => {
+      // ✅ Total Income = Total Paid + Total Credit
       const totalIncome = numeric(r.paid) + numeric(r.credit);
       const totalExpenses = numeric(r.salary) + numeric(r.other) + numeric(r.diesel) + numeric(r.capital) + numeric(r.salesExp);
       return { ...r, totalIncome, totalExpenses, netBalance: totalIncome - totalExpenses, creditCount: creditCountByDateBranch.get(`${r.date}|${r.branchId}`) || 0 };
@@ -386,7 +390,7 @@ export default function DaySummaryPage() {
   }, [summaryRows, creditByDateBranch, creditCountByDateBranch, branchFilter, expenseRows, date, credits, discountByDateBranch]);
 
   const totalPaid = useMemo(() => dayRows.reduce((t, r) => t + numeric(r.paid), 0), [dayRows]);
-  // totalCredit uda FIX eken enawa - dayRows walin gananne naa
+  // ✅ Total Income = Total Paid + Total Credit
   const totalIncome = useMemo(() => totalPaid + totalCredit, [totalPaid, totalCredit]);
   const totalDiscount = useMemo(() => dayRows.reduce((t, r) => t + r.discount, 0), [dayRows]);
   const totalCreditFromCreditors = useMemo(() => creditorRows.reduce((t, r) => t + numeric(r.credit_amount), 0), [creditorRows]);
@@ -402,11 +406,13 @@ export default function DaySummaryPage() {
   const getAmountForItem = (item: any) => calcAmount(item);
   const getDiscountForItem = (item: any) => calcDiscount(item);
 
-  const detailTotalAmount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getAmountForItem(r), 0), [filteredDetailedIncomes]);
+  const detailTotalAmountRaw = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getAmountForItem(r), 0), [filteredDetailedIncomes]);
   const detailTotalPaid = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid), 0), [filteredDetailedIncomes]);
   const detailTotalCredit = useMemo(() => totalCredit, [totalCredit]);
-  const detailTotalDiscount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getDiscountForItem(r), 0), [filteredDetailedIncomes]);
-  const detailTotalAmountAfterDiscount = useMemo(() => detailTotalPaid + detailTotalCredit, [detailTotalPaid, detailTotalCredit]);
+  // ✅ FIXED: Detail Total Amount = Paid + Credit (Card ekatath Footer ekatath ekama ganama)
+  const detailTotalAmount = useMemo(() => detailTotalPaid + detailTotalCredit, [detailTotalPaid, detailTotalCredit]);
+  // ✅ FIXED: Detail Total Discount = AmountRaw - Paid - Credit
+  const detailTotalDiscount = useMemo(() => Math.max(0, detailTotalAmountRaw - detailTotalPaid - detailTotalCredit), [detailTotalAmountRaw, detailTotalPaid, detailTotalCredit]);
 
   const exportCSV = () => {
     const head = "Date,Branch,Total Paid,Discount,Total Credit,Total Income,Total Salary,Total Other,Total Diesel,Total Capital,Total Sales Exp,Total Expenses,Net Balance";
@@ -424,7 +430,7 @@ export default function DaySummaryPage() {
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"><Receipt size={18} /></span>
               Day Summary
             </h1>
-            <p className="mt-1 text-slate-400">Total Income = Total Paid + Total Credit • Net Balance = Total Income - Total Expenses • Discount = Amount - Paid</p>
+            <p className="mt-1 text-slate-400">Total Income = Total Paid + Total Credit • Net Balance = Total Income - Total Expenses • Discount = Amount - Paid - Credit</p>
             {allDates.length > 0 && <p className="mt-2 text-[11px] text-slate-300">DB eke data thiyena dates: {allDates.map(d => <button key={d} onClick={() => setDate(d)} className="mx-1 px-2 py-1 bg-slate-800 rounded-lg text-white font-bold hover:bg-emerald-600">{d}</button>)}</p>}
           </div>
           <div className="flex gap-2">
@@ -511,10 +517,10 @@ export default function DaySummaryPage() {
                 <>
                   {filteredDetailedIncomes.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-4">
-                      <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {detailTotalAmountAfterDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid + Credit</p></div>
+                      <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {detailTotalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid {detailTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {detailTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
                       <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-                      <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
+                      <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid - Credit</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
                     </div>
                   )}
                   {filteredDetailedIncomes.length === 0 ? <p className="py-8 text-center text-slate-500">No sales income records found.</p> : (
