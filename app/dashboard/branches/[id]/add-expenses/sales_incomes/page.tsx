@@ -48,7 +48,6 @@ interface CreditRecord {
   id: string; bill_number: string; product_name: string; customer_name: string;
   contact_number: string; promise_date: string; vehicle_number: string;
   credit_amount: number; total_amount: number; paid_amount: number; created_date: string;
-  sales_income_id?: string | null; // ✅ FIX 1: Bill nathi ewata ID eken link karanna
 }
 
 const FALLBACK_PRICES: ProductPrice[] = [
@@ -148,6 +147,7 @@ function SalesIncomesContent() {
   const calculatedPaid = useMemo(() => Number(formData.paid || 0), [formData.paid]);
   const calculatedCredit = useMemo(() => Number(formData.credit || 0), [formData.credit]);
 
+  // ✅ FINAL RULE 1: Discount = Amount - Paid ONLY. Credit eka mekata sambandha naa.
   const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid), [calculatedAmount, calculatedPaid]);
   const calculatedPayable = useMemo(() => calculatedPaid + calculatedCredit, [calculatedPaid, calculatedCredit]);
 
@@ -196,12 +196,7 @@ function SalesIncomesContent() {
     return Number(item.amount || 0);
   };
 
-  // ✅ FIX 2: Bill nathi ewata ID eken hoyanawa, Bill thiyena ewata Bill eken
   const getCreditByBill = (billNo?: string, item?: SalesIncomeItem) => {
-    if (item) {
-      const byId = credits.find((c) => c.sales_income_id && String(c.sales_income_id) === String(item.id));
-      if (byId) return byId;
-    }
     if (!billNo || billNo === "-") return undefined;
     const itemDate = item ? String(item.date || "").slice(0, 10) : "";
     const byBillAndDate = credits.find((c) => {
@@ -214,17 +209,13 @@ function SalesIncomesContent() {
     return credits.find((c) => String(c.bill_number || "").trim().toLowerCase() === String(billNo).trim().toLowerCase());
   };
 
-  // ✅ FIX 3: Bill nathi ewage manual credit eka 0 karanne naa + Duplicate 4449 ge 10,000 ayin karanne naa
   const getCreditAmountForItem = (item: SalesIncomeItem) => {
-    const manual = Number(item.credit || 0);
-    // 1. ID eken credit record ekak thiyenawanam eka ma ganna
-    const byId = credits.find((c) => c.sales_income_id && String(c.sales_income_id) === String(item.id));
-    if (byId) return Math.max(Number(byId.credit_amount || 0), manual);
-
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
-    // 2. Bill neha nam - manual credit eka ma ganna (DUST 6500 meken)
-    if (!billNo || billNo === "-") return manual;
-
+    if (!billNo || billNo === "-") return Number(item.credit || 0);
+    const firstRowForBill = filteredIncomes.find((x) => String(x.bill_number || x.billNumber || "").trim().toLowerCase() === billNo && String(x.date || "").slice(0, 10) === String(item.date || "").slice(0, 10));
+    if (firstRowForBill && String(firstRowForBill.id) !== String(item.id)) {
+      return 0;
+    }
     const itemDate = String(item.date || "").slice(0, 10);
     const matched = credits.filter((c) => {
       if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
@@ -232,19 +223,13 @@ function SalesIncomesContent() {
       if (itemDate && cDate && itemDate !== cDate) return false;
       return true;
     });
-    if (matched.length === 0) return manual;
-
-    const fromTable = matched.reduce((t, c) => t + Number(c.credit_amount || 0), 0);
-    // 3. Duplicate bill: palaweni row ekata table credit eka, 2weni row ekata manual eka
-    // 4449 - 1weni row manual 0, 2weni row manual 10000 -> 2weni row ta 10000 denawa, 0 karanne naa
-    const firstRowForBill = filteredIncomes.find((x) => String(x.bill_number || x.billNumber || "").trim().toLowerCase() === billNo && String(x.date || "").slice(0, 10) === itemDate);
-    if (firstRowForBill && String(firstRowForBill.id) !== String(item.id)) {
-      // Manual eka table credit ekata samana nam eka aaye ganna epa (double wenawa)
-      // Manual eka wenas nam eka wena credit ekak - eka ganna
-      if (manual > 0 && manual !== fromTable) return manual;
-      return 0;
+    if (matched.length === 0) {
+      if (Number(item.credit || 0) > 0) return Number(item.credit || 0);
+      const byBillOnly = credits.filter((c) => String(c.bill_number || "").trim().toLowerCase() === billNo);
+      if (byBillOnly.length > 0) return Number(byBillOnly[0].credit_amount || 0);
+      return Number(item.credit || 0);
     }
-    return Math.max(fromTable, manual);
+    return Number(matched[0].credit_amount || 0);
   };
 
   const filteredCredits = useMemo(() => {
@@ -261,31 +246,27 @@ function SalesIncomesContent() {
   const creditOverdueCount = useMemo(() => filteredCredits.filter((r) => (r.promise_date || "").slice(0, 10) < getToday()).length, [filteredCredits]);
   const creditOverdueAmount = useMemo(() => filteredCredits.filter((r) => (r.promise_date || "").slice(0, 10) < getToday()).reduce((t, r) => t + Number(r.credit_amount || 0), 0), [filteredCredits]);
 
-  // ✅ FIX 4: Orphan kiyanne income ekakma nathi credit witharak. Duplicate bill eka orphan newei.
   const orphanCredits = useMemo(() => {
+    const billKeys = new Set(filteredIncomes.map((i) => `${String(i.bill_number || i.billNumber || "").trim().toLowerCase()}|${String(i.date || "").slice(0, 10)}`));
+    const seenBill = new Set<string>();
     return filteredCredits.filter((c) => {
-      // ID eken match wenawanam orphan newei
-      if (c.sales_income_id && filteredIncomes.some((i) => String(i.id) === String(c.sales_income_id))) return false;
       const b = String(c.bill_number || "").trim().toLowerCase();
-      if (!b || b === "-") return true;
-      const cDate = String(c.created_date || "").slice(0, 10);
-      const hasIncome = filteredIncomes.some((i) => {
-        if (String(i.bill_number || i.billNumber || "").trim().toLowerCase() !== b) return false;
-        if (filterDate && String(i.date || "").slice(0, 10) !== cDate) return false;
-        return true;
-      });
-      return !hasIncome;
+      const key = `${b}|${String(c.created_date || "").slice(0, 10)}`;
+      if (!b || b === "-" || !billKeys.has(key)) return true;
+      if (seenBill.has(key)) return true;
+      seenBill.add(key);
+      return false;
     });
-  }, [filteredCredits, filteredIncomes, filterDate]);
+  }, [filteredCredits, filteredIncomes]);
 
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c) => t + Number(c.credit_amount || 0), 0), [orphanCredits]);
-  // ✅ FIX 5: Matched = income row walin ena credit walin. Total = Matched + Orphan
-  const matchedCreditTotal = useMemo(() => filteredIncomes.reduce((t, item) => t + getCreditAmountForItem(item), 0), [filteredIncomes, credits]);
-  const totalCreditTop = useMemo(() => matchedCreditTotal + orphanCreditTotal, [matchedCreditTotal, orphanCreditTotal]);
+  const matchedCreditTotal = useMemo(() => Math.max(0, creditTotal - orphanCreditTotal), [creditTotal, orphanCreditTotal]);
 
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   const totalPaid = filteredIncomes.reduce((total, item) => total + Number(item.paid ?? 0), 0);
+  const totalCreditTop = matchedCreditTotal;
   const totalAmount = totalAmountRaw;
+  // ✅ FINAL RULE 1: Total Discount = Total Amount - Total Paid
   const totalDiscount = Math.max(0, totalAmountRaw - totalPaid);
 
   const getCreditStatus = (promiseDate: string) => {
@@ -329,6 +310,7 @@ function SalesIncomesContent() {
     const creditRec = getCreditByBill(billNo, item);
     const creditAmt = getCreditAmountForItem(item);
     const amt = getAmountForItem(item);
+    // ✅ Discount = Amount - Paid ONLY
     const discountVal = Math.max(0, amt - Number(item.paid || 0));
     setEditingRowId(String(item.id));
     setRowEditData({
@@ -365,6 +347,7 @@ function SalesIncomesContent() {
         const qty = Number(name === "quantity" ? value : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
       }
+      // ✅ FINAL RULE 2: Credit wenas kalama Discount wenas wenne naa. Paid / Amount wenas kalama witharak Discount wenas wenawa.
       if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
         const amt = Number(next.amount) || 0;
         const paid = Number(name === "paid" ? value : prev.paid) || 0;
@@ -384,6 +367,7 @@ function SalesIncomesContent() {
         const qty = Number(name === "quantity" ? v : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
       }
+      // ✅ FINAL RULE 2: Credit wenas kalama Discount wenas wenne naa.
       if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
         const amt = Number(next.amount) || 0;
         const paid = Number(name === "paid" ? v : prev.paid) || 0;
@@ -411,7 +395,9 @@ function SalesIncomesContent() {
     const quantity = Number(rowEditData.quantity);
     const amount = Number(rowEditData.amount);
     const paid = Number(rowEditData.paid);
+    // ✅ Credit = MANUAL - oya type karapu agaya ma save wenawa, auto wenas wenne naa
     const credit = Number(rowEditData.credit);
+    // ✅ Discount = Amount - Paid ONLY
     const discount = Math.max(0, amount - paid);
 
     if (!name || !rowEditData.date || !rowEditData.unit_price || !rowEditData.quantity) {
@@ -419,6 +405,7 @@ function SalesIncomesContent() {
     }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
+    // ✅ Edit eke Credit eka block karanne naa - paraṇa data thibboth aith save wenna one nisa. Aluth entry eke witharak check karanawa.
 
     if (bill_number) {
       const dup = incomes.find((i) => String(i.id) !== String(editingRowId) && String(i.bill_number || i.billNumber || "").trim().toLowerCase() === bill_number.toLowerCase() && String(i.date || "").slice(0, 10) === rowEditData.date);
@@ -444,7 +431,6 @@ function SalesIncomesContent() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 id: rowEditData.credit_id, branch_id: branchId, bill_number: bill_number || null,
-                sales_income_id: editingRowId, // ✅ FIX 6: Bill nathi ewata ID eken save wenawa
                 product_name: name, customer_name: customerName,
                 contact_number: rowEditData.contact_number.trim(), vehicle_number: rowEditData.vehicle_number.trim(),
                 promise_date: rowEditData.promise_date || null, credit_amount: credit,
@@ -460,7 +446,6 @@ function SalesIncomesContent() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               branch_id: branchId, bill_number: bill_number || null, product_name: name,
-              sales_income_id: editingRowId, // ✅ FIX 6
               customer_name: customerName, contact_number: rowEditData.contact_number.trim(),
               vehicle_number: rowEditData.vehicle_number.trim(), promise_date: rowEditData.promise_date || null,
               credit_amount: credit, total_amount: amount, paid_amount: paid, created_date: rowEditData.date,
@@ -523,7 +508,9 @@ function SalesIncomesContent() {
     const quantity = Number(formData.quantity);
     const paid = calculatedPaid;
     const amount = calculatedAmount;
+    // ✅ Discount = Amount - Paid
     const discount = calculatedDiscountForm;
+    // ✅ Credit = MANUAL
     const credit = calculatedCredit;
 
     if (!branchId || !name || !formData.date || !formData.unit_price || !formData.quantity) {
@@ -531,6 +518,7 @@ function SalesIncomesContent() {
     }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
+    // ✅ Aluth entry ekedi Credit eka Discount ekata wada wadi nam block karanawa
     if (credit > discount) { setErrorMessage("Credit eka Discount (Amount - Paid) ta wada wadi wenna ba."); return; }
 
     if (bill_number) {
@@ -701,6 +689,7 @@ function SalesIncomesContent() {
                     const creditRec = getCreditByBill(billNo, item);
                     const creditAmt = getCreditAmountForItem(item);
                     const amt = getAmountForItem(item);
+                    // ✅ Discount = Amount - Paid ONLY
                     const rowDiscount = Math.max(0, amt - Number(item.paid || 0));
                     const isEditingRow = String(editingRowId) === String(item.id);
 
