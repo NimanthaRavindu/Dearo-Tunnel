@@ -48,7 +48,6 @@ const getAmountForItem = (item: any) => numeric(item.amount ?? 0);
 const getCreditAmountForItem = (item: any) => numeric(item.credit ?? 0);
 const getPaidForItem = (item: any) => numeric(item.paid ?? 0);
 const getDiscountForItem = (item: any) => Math.max(0, getAmountForItem(item) - getPaidForItem(item) - getCreditAmountForItem(item));
-// Old names - wena than wala use wena nisa thiyala thiyenne
 const calcAmount = getAmountForItem;
 const calcDiscount = getDiscountForItem;
 const getSafeCredit = getCreditAmountForItem;
@@ -233,7 +232,19 @@ export default function DaySummaryPage() {
   }, [credits, date, branchFilter, search]);
 
   const creditorRows = useMemo(() => {
-    return [...filteredCredits].sort((a, b) => numeric(b.credit_amount) - numeric(a.credit_amount));
+    const seenBill = new Map<string, any>();
+    [...filteredCredits]
+      .sort((a, b) => numeric(b.credit_amount) - numeric(a.credit_amount))
+      .forEach((r: any) => {
+        if (numeric(r.credit_amount) <= 0) return;
+        const rDate = getCreditDateStr(r);
+        const key = r.sales_income_id
+          ? `id:${String(r.sales_income_id)}|${rDate}`
+          : `bill:${String(r.bill_number || "").trim().toLowerCase()}|${getBranchKey(r)}|${rDate}`;
+        if (seenBill.has(key)) return;
+        seenBill.set(key, r);
+      });
+    return Array.from(seenBill.values());
   }, [filteredCredits]);
 
   const filteredDetailedIncomes = useMemo(() => {
@@ -248,8 +259,7 @@ export default function DaySummaryPage() {
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [detailedIncomes, date, branchFilter, search]);
 
-  const getCreditAmountForItem = (item: any) => getCreditAmountForItemInternal(item);
-  function getCreditAmountForItemInternal(item: any) { return numeric(item.credit ?? 0); }
+  const getCreditAmountForItemInternal = (item: any) => numeric(item.credit ?? 0);
 
   const getCreditByBill = (item: any) => {
     if (item.id) {
@@ -273,14 +283,19 @@ export default function DaySummaryPage() {
   const totalCredit = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.credit ?? 0), 0), [filteredDetailedIncomes]);
   const matchedCreditTotal = totalCredit;
 
-  // Orphan - pennanna witharak, Total eke ganna epa - Creditors list eke witharak pennanawa
   const orphanCredits = useMemo(() => {
     const incomeIds = new Set(filteredDetailedIncomes.map((i: any) => String(i.id)));
     return filteredCredits.filter((c: any) => {
       if (c.sales_income_id && incomeIds.has(String(c.sales_income_id))) return false;
       const b = String(c.bill_number || "").trim().toLowerCase();
       if (b && b !== "-") {
-        const hasIncome = filteredDetailedIncomes.some((i: any) => String(i.bill_number || i.billNumber || "").trim().toLowerCase() === b);
+        const hasIncome = filteredDetailedIncomes.some((i: any) => {
+          if (String(i.bill_number || i.billNumber || "").trim().toLowerCase() !== b) return false;
+          const iDate = String(i.date || "").slice(0, 10);
+          const cDate = getCreditDateStr(c);
+          if (iDate && cDate && iDate !== cDate) return false;
+          return true;
+        });
         if (hasIncome) return false;
       }
       return true;
@@ -326,7 +341,7 @@ export default function DaySummaryPage() {
 
   const creditCountByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
-    filteredCredits.forEach((r: any) => {
+    creditorRows.forEach((r: any) => {
       const bid = getBranchKey(r);
       const d = getCreditDateStr(r);
       if (!d) return;
@@ -334,7 +349,7 @@ export default function DaySummaryPage() {
       map.set(key, (map.get(key) || 0) + 1);
     });
     return map;
-  }, [filteredCredits]);
+  }, [creditorRows]);
 
   const discountByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
@@ -390,9 +405,6 @@ export default function DaySummaryPage() {
   const totalSalesExp = useMemo(() => dayRows.reduce((t, r) => t + numeric(r.salesExp), 0), [dayRows]);
   const totalExpenses = useMemo(() => totalSalary + totalOther + totalDiesel + totalCapital + totalSalesExp, [totalSalary, totalOther, totalDiesel, totalCapital, totalSalesExp]);
   const netBalance = useMemo(() => totalIncome - totalExpenses, [totalIncome, totalExpenses]);
-
-  const getAmountForItemFn = (item: any) => getAmountForItem(item);
-  const getDiscountForItemFn = (item: any) => getDiscountForItem(item);
 
   const detailTotalAmount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid ?? 0) + numeric(r.credit ?? 0), 0), [filteredDetailedIncomes]);
   const detailTotalPaid = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid ?? 0), 0), [filteredDetailedIncomes]);
@@ -568,15 +580,15 @@ export default function DaySummaryPage() {
 
             <div className="rounded-2xl border border-amber-500/20 bg-[#0B1226] p-5">
               <div className="flex items-center justify-between">
-                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><CreditCard size={14} className="text-amber-400" /> Creditors • {date === "all" ? "All Dates" : date} • {creditorRows.length} Customers</h3><p className="text-[10px] text-slate-500 mt-1">Credit karapu okkoma customer la - me list eke Total {fmt(totalCreditFromCreditors)} - Day Summary Total Credit eka meka newei, eka Sales Incomes Credit eka</p></div>
+                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><CreditCard size={14} className="text-amber-400" /> Creditors • {date === "all" ? "All Dates" : date} • {creditorRows.length} Customers</h3><p className="text-[10px] text-slate-500 mt-1">Credit karapu okkoma customer la - Date Wise - Ekama dawasema ekama bill ekata ekak witharak - Total {fmt(totalCreditFromCreditors)} = Sales Incomes Total Credit</p></div>
                 <button onClick={() => setShowCreditors(!showCreditors)} className="px-3 py-2 bg-slate-900 border border-white/10 rounded-xl text-[10px] font-bold">{showCreditors ? "Hide" : "Show"}</button>
               </div>
               {showCreditors && (creditorRows.length === 0 ? <p className="py-8 text-center text-slate-500">Creditors la na.</p> : (
                 <div className="overflow-x-auto mt-4">
-                  <table className="w-full text-left min-w-[720px]">
-                    <thead><tr className="border-b border-white/[0.06] text-[10px] uppercase text-slate-500"><th className="py-3">Creditor (Customer)</th><th className="py-3">Branch</th><th className="py-3">Bill No</th><th className="py-3">Product</th><th className="py-3">Promise Date</th><th className="py-3">Credit Amount</th><th className="py-3 text-right">Total</th></tr></thead>
-                    <tbody>{creditorRows.map(r => (<tr key={r.id} className="border-b border-white/[0.04]"><td className="py-3"><p className="font-bold flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center font-black">{String(r.customer_name || "?").charAt(0).toUpperCase()}</span>{r.customer_name}</p><p className="text-[10px] text-slate-400 flex items-center gap-1 mt-1"><Phone size={10} /> {r.contact_number || "-"} • <Car size={10} /> {r.vehicle_number || "-"}</p></td><td className="py-3 font-bold">{getBranchName(r)}</td><td className="py-3 font-bold">{r.bill_number || "-"}</td><td className="py-3">{r.product_name || "-"}</td><td className="py-3">{String(r.promise_date || "").slice(0, 10) || "-"}</td><td className="py-3 text-right font-black text-amber-400">{fmt(numeric(r.credit_amount))}</td><td className="py-3 text-right">{fmt(numeric(r.total_amount))}</td></tr>))}</tbody>
-                    <tfoot><tr className="font-black"><td colSpan={5} className="py-3 text-right">Total Creditors List ({creditorRows.length}) - meka info ekak witharak</td><td className="py-3 text-right text-amber-400">{fmt(totalCreditFromCreditors)}</td><td /></tr></tfoot>
+                  <table className="w-full text-left min-w-[820px]">
+                    <thead><tr className="border-b border-white/[0.06] text-[10px] uppercase text-slate-500"><th className="py-3">Creditor (Customer)</th><th className="py-3">Branch</th><th className="py-3">Bill No</th><th className="py-3">Date</th><th className="py-3">Product</th><th className="py-3">Promise Date</th><th className="py-3">Credit Amount</th><th className="py-3 text-right">Total</th></tr></thead>
+                    <tbody>{creditorRows.map(r => (<tr key={r.id} className="border-b border-white/[0.04]"><td className="py-3"><p className="font-bold flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center font-black">{String(r.customer_name || "?").charAt(0).toUpperCase()}</span>{r.customer_name}</p><p className="text-[10px] text-slate-400 flex items-center gap-1 mt-1"><Phone size={10} /> {r.contact_number || "-"} • <Car size={10} /> {r.vehicle_number || "-"}</p></td><td className="py-3 font-bold">{getBranchName(r)}</td><td className="py-3 font-bold">{r.bill_number || "-"}</td><td className="py-3 text-slate-400">{getCreditDateStr(r) || "-"}</td><td className="py-3">{r.product_name || "-"}</td><td className="py-3">{String(r.promise_date || "").slice(0, 10) || "-"}</td><td className="py-3 text-right font-black text-amber-400">{fmt(numeric(r.credit_amount))}</td><td className="py-3 text-right">{fmt(numeric(r.total_amount))}</td></tr>))}</tbody>
+                    <tfoot><tr className="font-black"><td colSpan={6} className="py-3 text-right">Total Creditors List ({creditorRows.length}) - Date Wise</td><td className="py-3 text-right text-amber-400">{fmt(totalCreditFromCreditors)}</td><td /></tr></tfoot>
                   </table>
                 </div>
               ))}
