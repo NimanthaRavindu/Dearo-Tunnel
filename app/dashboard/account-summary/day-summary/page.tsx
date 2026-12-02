@@ -193,25 +193,22 @@ export default function DaySummaryPage() {
   const isBranch = (r: any) => branchFilter === "all" || getBranchKey(r) === branchFilter;
   const branchOptions = useMemo(() => branches.map((b: any) => ({ id: String(b.id), name: b.branch_name })), [branches]);
 
-  // ✅ FIX - 12 BILL + 1568 - Creditors thamai Truth
-  // DB eke 500 thibbothuth, Creditors eke 6,000 thiyenawanam 6,000 ma gannawa
-  // DB eke 0 thibbothuth, Creditors eke 10,000 thiyenawanam 10,000 ma gannawa
   const getEffectiveCreditForItem = useCallback((item: any) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
-    if (!billNo || billNo === "-") return numeric(item.credit ?? 0);
+    const amount = numeric(item.amount ?? 0);
+    if (!billNo || billNo === "-") return Math.min(numeric(item.credit ?? 0), amount > 0 ? amount : numeric(item.credit ?? 0));
+    
     if (item.id) {
       const byId = credits.find((c: any) => String(c.sales_income_id) === String(item.id));
-      if (byId && numeric(byId.credit_amount) > 0) return numeric(byId.credit_amount);
+      if (byId && numeric(byId.credit_amount) > 0) return Math.min(numeric(byId.credit_amount), amount > 0 ? amount : numeric(byId.credit_amount));
     }
-    const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
-    const byBill = credits.find((c: any) => {
-      if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
-      const cBranch = String(c._branchId || getRecordBranchId(c) || "");
-      if (itemBranch && cBranch && itemBranch !== cBranch) return false;
-      return true;
-    });
-    if (byBill && numeric(byBill.credit_amount) > 0) return numeric(byBill.credit_amount);
-    return numeric(item.credit ?? 0);
+  
+    const byBill = credits.find((c: any) => String(c.bill_number || "").trim().toLowerCase() === billNo);
+    if (byBill && numeric(byBill.credit_amount) > 0) return Math.min(numeric(byBill.credit_amount), amount > 0 ? amount : numeric(byBill.credit_amount));
+    
+    const dbCredit = numeric(item.credit ?? 0);
+    if (amount > 0 && dbCredit > amount) return amount;
+    return dbCredit;
   }, [credits]);
 
   const filteredCredits = useMemo(() => {
@@ -243,8 +240,6 @@ export default function DaySummaryPage() {
     return Array.from(seenBill.values());
   }, [filteredCredits]);
 
-  // ✅ FIX - 12 BILL - Credit hari unama Paid ekauth hari karanawa
-  // 12: Amount 13,000 - Credit 6,000 = Paid 7,000 (parana 12,500 nemei)
   const filteredDetailedIncomes = useMemo(() => {
     return detailedIncomes.filter((item: any) => {
       if (date !== "all" && String(item.date || "").slice(0, 10) !== date) return false;
@@ -262,12 +257,17 @@ export default function DaySummaryPage() {
       if (effectiveCredit !== dbCredit && amount > 0) {
         effectivePaid = Math.max(0, amount - effectiveCredit);
       }
+      // Paid ekauth Amount ta wada wadi nam cap karanawa
+      if (amount > 0 && effectivePaid + effectiveCredit > amount) {
+        effectivePaid = Math.max(0, amount - effectiveCredit);
+      }
       return { ...item, credit: effectiveCredit, paid: effectivePaid };
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [detailedIncomes, date, branchFilter, search, credits, getEffectiveCreditForItem]);
 
   const getCreditAmountForItemInternal = (item: any) => numeric(item.credit ?? 0);
 
+  
   const getCreditByBill = (item: any) => {
     if (item.id) {
       const byId = credits.find((c: any) => String(c.sales_income_id) === String(item.id));
@@ -275,13 +275,7 @@ export default function DaySummaryPage() {
     }
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return undefined;
-    const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
-    return credits.find((c: any) => {
-      if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
-      const cBranch = String(c._branchId || getRecordBranchId(c) || "");
-      if (itemBranch && cBranch && itemBranch !== cBranch) return false;
-      return true;
-    });
+    return credits.find((c: any) => String(c.bill_number || "").trim().toLowerCase() === billNo);
   };
 
   const totalCredit = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.credit ?? 0), 0), [filteredDetailedIncomes]);
