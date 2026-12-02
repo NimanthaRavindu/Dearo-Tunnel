@@ -193,46 +193,46 @@ export default function DaySummaryPage() {
   const isBranch = (r: any) => branchFilter === "all" || getBranchKey(r) === branchFilter;
   const branchOptions = useMemo(() => branches.map((b: any) => ({ id: String(b.id), name: b.branch_name })), [branches]);
 
-  // ✅ FINAL FIX - 4289 (11/23) + 4552 (11/19 / 11/23)
-  // 4289: Creditors 7,000 / 14,000 deken 7,000 gannawa - Amount 7,125 ta wada adu eka
-  // 4552: Bill + Date eken 20,000 gannawa - Cap eka naa
-  // 4552: 11/19 ta 11/19 eke eka, 11/23 ta 11/23 eke eka - maru wenne naa
+  // ✅ OYA GE CODE EKE WARADA THIBBA THANA - MEKA MARU KARA
+  // Kalin: sales_income_id eken 14,000 ma gannawa, Bill+Date 7,000 ta yanne naa
+  // Dan: Bill + Date + Amount ta wada adu eka issella, sales_income_id eka passe
+  // 4289: 7,000 ✅ (14,000 ❌), 4552: Bill+Date eken 20,000 ✅
   const getEffectiveCreditForItem = useCallback((item: any) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     const amount = numeric(item.amount ?? 0);
     const itemDate = String(item.date || "").slice(0, 10);
     if (!billNo || billNo === "-") return numeric(item.credit ?? 0);
-    // 1. sales_income_id walin
-    if (item.id) {
-      const byId = credits.find((c: any) => String(c.sales_income_id) === String(item.id));
-      if (byId && numeric(byId.credit_amount) > 0) return numeric(byId.credit_amount);
-    }
     const allByBill = credits.filter((c: any) => String(c.bill_number || "").trim().toLowerCase() === billNo);
     if (allByBill.length === 0) return numeric(item.credit ?? 0);
-    // 2. Bill + Date walin
+    // 1. Bill + Date + Amount ta wada adu / saman eka - 4289 FIX
     if (itemDate) {
-      const byBillDate = allByBill.find((c: any) => {
+      const byBillDateUnder = allByBill.find((c: any) => {
         const cDate = String(c.created_date || c.date || c.created_at || "").slice(0, 10);
-        return cDate === itemDate;
+        return cDate === itemDate && numeric(c.credit_amount) > 0 && numeric(c.credit_amount) <= amount;
       });
-      if (byBillDate && numeric(byBillDate.credit_amount) > 0) {
-        if (amount <= 0 || numeric(byBillDate.credit_amount) <= amount) return numeric(byBillDate.credit_amount);
-        const sameDateSmaller = allByBill.find((c: any) => {
-          const cDate = String(c.created_date || c.date || c.created_at || "").slice(0, 10);
-          return cDate === itemDate && numeric(c.credit_amount) > 0 && numeric(c.credit_amount) <= amount;
-        });
-        if (sameDateSmaller) return numeric(sameDateSmaller.credit_amount);
-        return numeric(byBillDate.credit_amount);
-      }
+      if (byBillDateUnder) return numeric(byBillDateUnder.credit_amount);
     }
-    // 3. 4289 FIX - Amount ta wada adu / saman, loku ma eka - 7,000 ✅, 14,000 ❌
+    // 2. Amount ta wada adu / saman, loku ma eka - 4289: 7,000 ✅, 14,000 ❌
     const underAmount = allByBill
       .filter((c: any) => numeric(c.credit_amount) > 0 && numeric(c.credit_amount) <= amount)
       .sort((a, b) => numeric(b.credit_amount) - numeric(a.credit_amount));
     if (underAmount.length > 0) return numeric(underAmount[0].credit_amount);
-    // 4. Ekak witharak nam eka
+    // 3. sales_income_id - Amount ta wada adu nam witharak - 14,000 wage ewa ganna naa
+    if (item.id) {
+      const byId = credits.find((c: any) => String(c.sales_income_id) === String(item.id));
+      if (byId && numeric(byId.credit_amount) > 0 && numeric(byId.credit_amount) <= amount) return numeric(byId.credit_amount);
+    }
+    // 4. Bill + Date - Amount ta wada wadi unath - 4552 20,000 wage - ekak witharak nam / adu ekak naa nam
+    if (itemDate) {
+      const byBillDate = allByBill.find((c: any) => {
+        const cDate = String(c.created_date || c.date || c.created_at || "").slice(0, 10);
+        return cDate === itemDate && numeric(c.credit_amount) > 0;
+      });
+      if (byBillDate) return numeric(byBillDate.credit_amount);
+    }
+    // 5. Ekak witharak nam eka
     if (allByBill.length === 1) return numeric(allByBill[0].credit_amount);
-    // 5. Eka wath naa nam DB eke eka
+    // 6. Eka wath naa nam DB eke eka
     return numeric(item.credit ?? 0);
   }, [credits]);
 
@@ -289,28 +289,36 @@ export default function DaySummaryPage() {
 
   const getCreditAmountForItemInternal = (item: any) => numeric(item.credit ?? 0);
 
-  // ✅ FIX - getCreditByBill ekauth Bill + Date walin
+  // ✅ OYA GE CODE EKE WARADA THIBBA THANA 2 - MEKA MARU KARA
+  // Kalin: getCreditByBill ekauth sales_income_id eken 14,000 ma gannawa
+  // Dan: Bill + Date + Amount ta wada adu eka issella
   const getCreditByBill = (item: any) => {
+    const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
+    if (!billNo || billNo === "-") return undefined;
+    const itemDate = String(item.date || "").slice(0, 10);
+    const amount = numeric(item.amount ?? 0);
+    const allByBill = credits.filter((c: any) => String(c.bill_number || "").trim().toLowerCase() === billNo);
+    if (allByBill.length === 0) return undefined;
+    if (itemDate) {
+      const byBillDateUnder = allByBill.find((c: any) => {
+        const cDate = String(c.created_date || c.date || c.created_at || "").slice(0, 10);
+        return cDate === itemDate && numeric(c.credit_amount) > 0 && numeric(c.credit_amount) <= amount;
+      });
+      if (byBillDateUnder) return byBillDateUnder;
+    }
+    const underAmount = allByBill.filter((c: any) => numeric(c.credit_amount) > 0 && numeric(c.credit_amount) <= amount).sort((a, b) => numeric(b.credit_amount) - numeric(a.credit_amount));
+    if (underAmount.length > 0) return underAmount[0];
     if (item.id) {
       const byId = credits.find((c: any) => String(c.sales_income_id) === String(item.id));
       if (byId) return byId;
     }
-    const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
-    if (!billNo || billNo === "-") return undefined;
-    const itemDate = String(item.date || "").slice(0, 10);
     if (itemDate) {
-      const byBillDate = credits.find((c: any) => {
-        if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
+      const byBillDate = allByBill.find((c: any) => {
         const cDate = String(c.created_date || c.date || c.created_at || "").slice(0, 10);
-        return cDate === itemDate;
+        return cDate === itemDate && numeric(c.credit_amount) > 0;
       });
       if (byBillDate) return byBillDate;
     }
-    const allByBill = credits.filter((c: any) => String(c.bill_number || "").trim().toLowerCase() === billNo);
-    if (allByBill.length === 1) return allByBill[0];
-    const amount = numeric(item.amount ?? 0);
-    const underAmount = allByBill.filter((c: any) => numeric(c.credit_amount) > 0 && numeric(c.credit_amount) <= amount).sort((a, b) => numeric(b.credit_amount) - numeric(a.credit_amount));
-    if (underAmount.length > 0) return underAmount[0];
     return allByBill[0];
   };
 
