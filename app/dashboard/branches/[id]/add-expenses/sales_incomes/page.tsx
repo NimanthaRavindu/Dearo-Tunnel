@@ -225,6 +225,7 @@ function SalesIncomesContent() {
     return Number(item.paid ?? 0);
   };
 
+  // ✅ Discount = Amount - Paid
   const getEffectiveDiscountForItem = (item: SalesIncomeItem) => {
     const amount = getAmountForItem(item);
     return Math.max(0, amount - getEffectivePaidForItem(item));
@@ -279,7 +280,6 @@ function SalesIncomesContent() {
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   
   const totalAmount = totalAmountRaw;
-  
   const totalDiscount = filteredIncomes.reduce((total, item) => total + getEffectiveDiscountForItem(item), 0);
 
   const getCreditStatus = (promiseDate: string) => {
@@ -320,7 +320,6 @@ function SalesIncomesContent() {
     const creditAmt = getCreditAmountForItem(item);
     const amt = getAmountForItem(item);
     const paidVal = getEffectivePaidForItem(item);
-  
     const discountVal = Math.max(0, amt - paidVal);
     setEditingRowId(String(item.id));
     setRowEditData({
@@ -349,7 +348,6 @@ function SalesIncomesContent() {
       if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
         const amt = Number(next.amount) || 0;
         const paid = Number(name === "paid" ? value : prev.paid) || 0;
-        
         next.discount = String(Math.max(0, amt - paid));
       }
       return next;
@@ -369,7 +367,6 @@ function SalesIncomesContent() {
       if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
         const amt = Number(next.amount) || 0;
         const paid = Number(name === "paid" ? v : prev.paid) || 0;
-        
         next.discount = String(Math.max(0, amt - paid));
       }
       return next;
@@ -391,7 +388,6 @@ function SalesIncomesContent() {
     const amount = Number(rowEditData.amount);
     const paid = Number(rowEditData.paid);
     const credit = Number(rowEditData.credit);
-    
     const discount = Math.max(0, amount - paid);
     if (!name || !rowEditData.date || !rowEditData.unit_price || !rowEditData.quantity) { setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return; }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
