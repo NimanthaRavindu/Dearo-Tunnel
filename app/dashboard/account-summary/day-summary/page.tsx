@@ -193,10 +193,7 @@ export default function DaySummaryPage() {
   const isBranch = (r: any) => branchFilter === "all" || getBranchKey(r) === branchFilter;
   const branchOptions = useMemo(() => branches.map((b: any) => ({ id: String(b.id), name: b.branch_name })), [branches]);
 
-  // ✅ OYA GE CODE EKE WARADA THIBBA THANA - MEKA MARU KARA
-  // Kalin: sales_income_id eken 14,000 ma gannawa, Bill+Date 7,000 ta yanne naa
-  // Dan: Bill + Date + Amount ta wada adu eka issella, sales_income_id eka passe
-  // 4289: 7,000 ✅ (14,000 ❌), 4552: Bill+Date eken 20,000 ✅
+  // ✅ 4289 + 4552 FIX - Bill + Date + Amount ta wada adu eka issella, sales_income_id eka passe
   const getEffectiveCreditForItem = useCallback((item: any) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     const amount = numeric(item.amount ?? 0);
@@ -204,7 +201,6 @@ export default function DaySummaryPage() {
     if (!billNo || billNo === "-") return numeric(item.credit ?? 0);
     const allByBill = credits.filter((c: any) => String(c.bill_number || "").trim().toLowerCase() === billNo);
     if (allByBill.length === 0) return numeric(item.credit ?? 0);
-    // 1. Bill + Date + Amount ta wada adu / saman eka - 4289 FIX
     if (itemDate) {
       const byBillDateUnder = allByBill.find((c: any) => {
         const cDate = String(c.created_date || c.date || c.created_at || "").slice(0, 10);
@@ -212,17 +208,14 @@ export default function DaySummaryPage() {
       });
       if (byBillDateUnder) return numeric(byBillDateUnder.credit_amount);
     }
-    // 2. Amount ta wada adu / saman, loku ma eka - 4289: 7,000 ✅, 14,000 ❌
     const underAmount = allByBill
       .filter((c: any) => numeric(c.credit_amount) > 0 && numeric(c.credit_amount) <= amount)
       .sort((a, b) => numeric(b.credit_amount) - numeric(a.credit_amount));
     if (underAmount.length > 0) return numeric(underAmount[0].credit_amount);
-    // 3. sales_income_id - Amount ta wada adu nam witharak - 14,000 wage ewa ganna naa
     if (item.id) {
       const byId = credits.find((c: any) => String(c.sales_income_id) === String(item.id));
       if (byId && numeric(byId.credit_amount) > 0 && numeric(byId.credit_amount) <= amount) return numeric(byId.credit_amount);
     }
-    // 4. Bill + Date - Amount ta wada wadi unath - 4552 20,000 wage - ekak witharak nam / adu ekak naa nam
     if (itemDate) {
       const byBillDate = allByBill.find((c: any) => {
         const cDate = String(c.created_date || c.date || c.created_at || "").slice(0, 10);
@@ -230,9 +223,7 @@ export default function DaySummaryPage() {
       });
       if (byBillDate) return numeric(byBillDate.credit_amount);
     }
-    // 5. Ekak witharak nam eka
     if (allByBill.length === 1) return numeric(allByBill[0].credit_amount);
-    // 6. Eka wath naa nam DB eke eka
     return numeric(item.credit ?? 0);
   }, [credits]);
 
@@ -265,7 +256,6 @@ export default function DaySummaryPage() {
     return Array.from(seenBill.values());
   }, [filteredCredits]);
 
-  // ✅ FIX - Paid eka aaye hadanawa - 4289: 7,125 - 7,000 = 125
   const filteredDetailedIncomes = useMemo(() => {
     return detailedIncomes.filter((item: any) => {
       if (date !== "all" && String(item.date || "").slice(0, 10) !== date) return false;
@@ -289,9 +279,6 @@ export default function DaySummaryPage() {
 
   const getCreditAmountForItemInternal = (item: any) => numeric(item.credit ?? 0);
 
-  // ✅ OYA GE CODE EKE WARADA THIBBA THANA 2 - MEKA MARU KARA
-  // Kalin: getCreditByBill ekauth sales_income_id eken 14,000 ma gannawa
-  // Dan: Bill + Date + Amount ta wada adu eka issella
   const getCreditByBill = (item: any) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return undefined;
@@ -322,12 +309,12 @@ export default function DaySummaryPage() {
     return allByBill[0];
   };
 
-  const totalCredit = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.credit ?? 0), 0), [filteredDetailedIncomes]);
-  const matchedCreditTotal = totalCredit;
-
+  // ✅ NEW FIX - 1573 - 11/26 - Orphan eka creditorRows eken - duplicate naa
+  // Kalin: filteredCredits eken - duplicate thibboth 2 parak add wenawa
+  // Dan: creditorRows eken - 1573 eke 11,000 ekak witharak
   const orphanCredits = useMemo(() => {
     const incomeIds = new Set(filteredDetailedIncomes.map((i: any) => String(i.id)));
-    return filteredCredits.filter((c: any) => {
+    return creditorRows.filter((c: any) => {
       if (c.sales_income_id && incomeIds.has(String(c.sales_income_id))) return false;
       const b = String(c.bill_number || "").trim().toLowerCase();
       if (b && b !== "-") {
@@ -342,8 +329,14 @@ export default function DaySummaryPage() {
       }
       return true;
     });
-  }, [filteredCredits, filteredDetailedIncomes]);
+  }, [creditorRows, filteredDetailedIncomes]);
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c: any) => t + numeric(c.credit_amount), 0), [orphanCredits]);
+
+  // ✅ NEW FIX - 1573 - Total Credit = Matched + Orphan
+  // Kalin: totalCredit = Matched witharak - 11/26 ta 0
+  // Dan: totalCredit = Matched + Orphan - 11/26 ta 0 + 11,000 = 11,000
+  const matchedCreditTotal = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.credit ?? 0), 0), [filteredDetailedIncomes]);
+  const totalCredit = useMemo(() => matchedCreditTotal + orphanCreditTotal, [matchedCreditTotal, orphanCreditTotal]);
 
   const creditByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
@@ -420,6 +413,19 @@ export default function DaySummaryPage() {
       row.discount += getDiscountForItem(item);
       row.count += 1;
     });
+    // ✅ NEW FIX - 1573 Orphan eka Summary row ekata add karanawa
+    // Kalin: dayRows eke Orphan naa - Summary eke Total Credit 0
+    // Dan: 11/26 eke Mahiyanganaya row ekata 11,000 add wenawa
+    orphanCredits.forEach((c: any) => {
+      const d = getCreditDateStr(c);
+      const bid = getBranchKey(c);
+      if (!d || !bid) return;
+      if (branchFilter !== "all" && bid !== branchFilter) return;
+      const key = `${d}|${bid}`;
+      if (!map.has(key)) map.set(key, { key, branchId: bid, branchName: getBranchName(c), date: d, paid: 0, income: 0, amount: 0, discount: 0, credit: 0, count: 0, salary: 0, other: 0, diesel: 0, capital: 0, salesExp: 0 });
+      const row = map.get(key);
+      row.credit += numeric(c.credit_amount);
+    });
     expenseRows.forEach(r => {
       if (branchFilter !== "all" && String(r.branchId) !== branchFilter) return;
       if (date !== "all" && r.date !== date) return;
@@ -433,7 +439,7 @@ export default function DaySummaryPage() {
       const totalExpenses = numeric(r.salary) + numeric(r.other) + numeric(r.diesel) + numeric(r.capital) + numeric(r.salesExp);
       return { ...r, totalIncome, totalExpenses, netBalance: totalIncome - totalExpenses, creditCount: creditCountByDateBranch.get(`${r.date}|${r.branchId}`) || 0 };
     }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.branchName).localeCompare(String(b.branchName)));
-  }, [filteredDetailedIncomes, branchFilter, expenseRows, date, creditCountByDateBranch]);
+  }, [filteredDetailedIncomes, branchFilter, expenseRows, date, creditCountByDateBranch, orphanCredits]);
 
   const totalPaid = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid ?? 0), 0), [filteredDetailedIncomes]);
   const totalIncome = useMemo(() => totalPaid + totalCredit, [totalPaid, totalCredit]);
@@ -448,10 +454,11 @@ export default function DaySummaryPage() {
   const totalExpenses = useMemo(() => totalSalary + totalOther + totalDiesel + totalCapital + totalSalesExp, [totalSalary, totalOther, totalDiesel, totalCapital, totalSalesExp]);
   const netBalance = useMemo(() => totalIncome - totalExpenses, [totalIncome, totalExpenses]);
 
-  const detailTotalAmount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid ?? 0) + numeric(r.credit ?? 0), 0), [filteredDetailedIncomes]);
   const detailTotalPaid = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.paid ?? 0), 0), [filteredDetailedIncomes]);
   const detailTotalCredit = useMemo(() => totalCredit, [totalCredit]);
   const detailTotalDiscount = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + getDiscountForItem(r), 0), [filteredDetailedIncomes]);
+  // ✅ Amount = Paid + Credit (Orphan ekath ekka) - 11/26: 82,000 + 11,000 = 93,000
+  const detailTotalAmount = useMemo(() => detailTotalPaid + detailTotalCredit, [detailTotalPaid, detailTotalCredit]);
   const detailTotalAmountAfterDiscount = useMemo(() => detailTotalPaid + detailTotalCredit, [detailTotalPaid, detailTotalCredit]);
 
   const exportCSV = () => {
@@ -507,7 +514,7 @@ export default function DaySummaryPage() {
               <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.05] p-5">
                 <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase flex items-center gap-2"><CreditCard size={13} /> Total Credit • {date === "all" ? "All Dates" : date}</p>
                 <p className="mt-3 text-2xl font-black text-amber-400">{fmt(totalCredit)}</p>
-                <p className="mt-1 text-[10px] text-slate-500">Creditors Truth • Orphan {fmt(orphanCreditTotal)} Total eke naa • {creditorRows.length} creditors</p>
+                <p className="mt-1 text-[10px] text-slate-500">Creditors Truth • Orphan {fmt(orphanCreditTotal)} Included • {creditorRows.length} creditors</p>
               </div>
               <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
                 <p className="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Total Income • Paid + Credit</p>
@@ -539,18 +546,18 @@ export default function DaySummaryPage() {
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-blue-500/20 bg-blue-500/5 px-4 py-4 text-center">
                     <span className="rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Paid</span><span className="block text-base font-black text-emerald-400">{fmt(totalPaid)}</span><span className="block text-[10px] text-slate-500">{totalBills} bills</span></span>
                     <span className="text-xl font-black text-slate-400"><Plus size={18} /></span>
-                    <span className="rounded-xl bg-amber-500/15 border border-amber-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Credit</span><span className="block text-base font-black text-amber-400">{fmt(totalCredit)}</span><span className="block text-[10px] text-slate-500">Creditors Truth</span></span>
+                    <span className="rounded-xl bg-amber-500/15 border border-amber-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Credit</span><span className="block text-base font-black text-amber-400">{fmt(totalCredit)}</span><span className="block text-[10px] text-slate-500">Creditors Truth - Orphan Included</span></span>
                     <span className="text-xl font-black text-slate-400"><Equal size={18} /></span>
-                    <span className="rounded-xl bg-blue-500/15 border border-blue-500/40 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Income</span><span className="block text-base font-black text-white">{fmt(totalIncome)}</span><span className="block text-[10px] text-slate-500">Sales Incomes Total Amount</span></span>
+                    <span className="rounded-xl bg-blue-500/15 border border-blue-500/40 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Income</span><span className="block text-base font-black text-white">{fmt(totalIncome)}</span><span className="block text-[10px] text-slate-500">Paid + Credit</span></span>
                   </div>
-                  <p className="mt-3 text-[11px] text-slate-500">📌 Total Paid + Total Credit - Creditors eka Truth - sales_incomes.credit wenas nam Creditors eken gannawa • Orphan Credit Total eke naa</p>
+                  <p className="mt-3 text-[11px] text-slate-500">📌 Total Paid + Total Credit - Creditors eka Truth - Sales record eka nathnam Orphan Credit ekauth Total eke add wenawa</p>
                 </>
               )}
             </div>
 
             <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
               <div className="flex items-center justify-between">
-                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><Receipt size={14} className="text-red-400" /> Registered Sales Incomes Ledger</h3><p className="text-[10px] text-slate-500 mt-1">{filteredDetailedIncomes.length} records found • Total Credit {fmt(detailTotalCredit)} • Orphan {fmt(orphanCreditTotal)} Total eke naa</p></div>
+                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><Receipt size={14} className="text-red-400" /> Registered Sales Incomes Ledger</h3><p className="text-[10px] text-slate-500 mt-1">{filteredDetailedIncomes.length} records found • Total Credit {fmt(detailTotalCredit)} • Orphan {fmt(orphanCreditTotal)} Included</p></div>
                 <button onClick={() => setShowSalesIncomes(!showSalesIncomes)} className="px-3 py-2 bg-slate-900 border border-white/10 rounded-xl text-[10px] font-bold">{showSalesIncomes ? "Hide" : "Show"}</button>
               </div>
               {showSalesIncomes && (
@@ -559,7 +566,7 @@ export default function DaySummaryPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-4">
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {detailTotalAmountAfterDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid + Credit = Sales Incomes Total Amount</p></div>
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {detailTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Creditors Truth</p></div>
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Creditors Truth - Orphan Included</p></div>
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid - Credit</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
                     </div>
                   )}
