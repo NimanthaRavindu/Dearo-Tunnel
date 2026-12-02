@@ -78,7 +78,6 @@ export default function DaySummaryPage() {
       branchList = Array.from(new Map(branchList.map((b: any) => [String(b.id), b])).values());
       const idsFromBranch = branchList.map((b: any) => String(b.id)).filter(Boolean);
       const getName = (id: any, fallbackName?: string) => branchList.find((x: any) => String(x.id) === String(id))?.branch_name || fallbackName || `Branch ${id}`;
-
       const summaryPromises = idsFromBranch.length > 0
         ? idsFromBranch.map(async (bid) => {
             const url = date === "all"
@@ -91,37 +90,22 @@ export default function DaySummaryPage() {
             }).map((r: any) => ({ ...r, _forcedBranchId: bid }));
           })
         : [fetchOne(date === "all" ? `/api/expences/sales-incomes?summary=true` : `/api/expences/sales-incomes?summary=true&date=${encodeURIComponent(date)}`)];
-
       const summaryChunks = await Promise.all(summaryPromises);
       const summaryData = summaryChunks.flat();
-
       const normalizedSummary = summaryData.map((r: any) => {
         const paid = numeric(r.totalPaid ?? r.total_paid ?? r.paid ?? r.paid_amount ?? 0);
         const credit = numeric(r.totalCredit ?? r.total_credit ?? r.credit ?? 0);
         const discount = numeric(r.totalDiscount ?? r.total_discount ?? r.discount ?? 0);
         const bid = String(r._forcedBranchId || getRecordBranchId(r) || r.branchId || r.branch_id || "");
-        return {
-          branchId: bid,
-          branchName: getName(bid, r.branchName || r.branch_name),
-          date: String(r.date || "").slice(0, 10),
-          paid,
-          credit,
-          income: paid + credit,
-          amount: paid + credit,
-          discount,
-          count: numeric(r.entriesCount ?? r.entries_count ?? 0),
-        };
+        return { branchId: bid, branchName: getName(bid, r.branchName || r.branch_name), date: String(r.date || "").slice(0, 10), paid, credit, income: paid + credit, amount: paid + credit, discount, count: numeric(r.entriesCount ?? r.entries_count ?? 0) };
       }).filter((r: any) => r.branchId && r.date);
       setSummaryRows(normalizedSummary);
-
       normalizedSummary.forEach((r: any) => {
         if (!branchList.find((b: any) => String(b.id) === String(r.branchId))) branchList.push({ id: r.branchId, branch_name: r.branchName });
       });
       setBranches(branchList);
-
       const ids = Array.from(new Set([...branchList.map((b: any) => String(b.id)), ...normalizedSummary.map((r: any) => String(r.branchId))])).filter(Boolean);
       const getName2 = (id: any) => branchList.find((x: any) => String(x.id) === String(id))?.branch_name || normalizedSummary.find((x: any) => String(x.branchId) === String(id))?.branchName || `Branch ${id}`;
-
       const detailChunks = await Promise.all(ids.map(async (id) => {
         const rows = await fetchOne(`/api/expences/sales-incomes?branch_id=${encodeURIComponent(id)}`);
         return rows.map((r: any) => ({ ...r, _branchId: getRecordBranchId(r) || String(id), _branchName: getName2(getRecordBranchId(r) || String(id)) }));
@@ -133,7 +117,6 @@ export default function DaySummaryPage() {
         if (detailSeen.has(dk)) return; detailSeen.add(dk); dedupedDetails.push(r);
       });
       setDetailedIncomes(dedupedDetails);
-
       const creditChunks = await Promise.all(ids.map(async (id) => {
         const rows = await fetchOne(`/api/expences/sales-credits?branch_id=${encodeURIComponent(id)}`);
         return rows.map((r: any) => {
@@ -148,7 +131,6 @@ export default function DaySummaryPage() {
         if (creditSeen.has(k)) return; creditSeen.add(k); allCredits.push(r);
       });
       setCredits(allCredits);
-
       const expensePromises: Promise<any[]>[] = [];
       for (const api of EXPENSE_DEFS) {
         for (const id of ids) {
@@ -163,12 +145,7 @@ export default function DaySummaryPage() {
             return rows.filter((r: any) => {
               const rb = getRecordBranchId(r);
               return !rb || rb === String(id);
-            }).map((r: any) => ({
-              ...r,
-              _branchId: String(id),
-              _branchName: getName2(String(id)),
-              _type: api.key as ExpenseKey,
-            }));
+            }).map((r: any) => ({ ...r, _branchId: String(id), _branchName: getName2(String(id)), _type: api.key as ExpenseKey }));
           })());
         }
       }
@@ -182,7 +159,6 @@ export default function DaySummaryPage() {
         return true;
       });
       setAllExpensesRaw(allExpenses);
-
       const datesFromAll = [
         ...summaryData.map((r: any) => String(r.date || "").slice(0, 10)),
         ...allCredits.map((r: any) => String(r.created_date || r.date || r.created_at || "").slice(0, 10)),
@@ -190,7 +166,6 @@ export default function DaySummaryPage() {
       ].filter(Boolean);
       const uniqDates = Array.from(new Set(datesFromAll)).sort().reverse().slice(0, 30) as string[];
       setAllDates(uniqDates);
-
       const expMap = new Map<string, any>();
       allExpenses.forEach((r: any) => {
         const d = getExpDate(r);
@@ -217,6 +192,27 @@ export default function DaySummaryPage() {
   const getCreditDateStr = (r: any) => String(r.created_date || r.date || r.created_at || "").slice(0, 10);
   const isBranch = (r: any) => branchFilter === "all" || getBranchKey(r) === branchFilter;
   const branchOptions = useMemo(() => branches.map((b: any) => ({ id: String(b.id), name: b.branch_name })), [branches]);
+
+  // ✅ FIX 1 - 1568 FIX - sales_incomes.credit = 0 nam Creditors eken gannawa
+  const getEffectiveCreditForItem = useCallback((item: any) => {
+    const dbCredit = numeric(item.credit ?? 0);
+    if (dbCredit > 0) return dbCredit;
+    const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
+    if (!billNo || billNo === "-") return 0;
+    if (item.id) {
+      const byId = credits.find((c: any) => String(c.sales_income_id) === String(item.id));
+      if (byId && numeric(byId.credit_amount) > 0) return numeric(byId.credit_amount);
+    }
+    const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
+    const byBill = credits.find((c: any) => {
+      if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
+      const cBranch = String(c._branchId || getRecordBranchId(c) || "");
+      if (itemBranch && cBranch && itemBranch !== cBranch) return false;
+      return true;
+    });
+    if (byBill) return numeric(byBill.credit_amount);
+    return 0;
+  }, [credits]);
 
   const filteredCredits = useMemo(() => {
     return credits.filter(r => {
@@ -247,6 +243,7 @@ export default function DaySummaryPage() {
     return Array.from(seenBill.values());
   }, [filteredCredits]);
 
+  // ✅ FIX 2 - filteredDetailedIncomes eke credit eka enrich karanawa - meken thamai uda table eka hadenne
   const filteredDetailedIncomes = useMemo(() => {
     return detailedIncomes.filter((item: any) => {
       if (date !== "all" && String(item.date || "").slice(0, 10) !== date) return false;
@@ -256,8 +253,10 @@ export default function DaySummaryPage() {
         if (!String(item.name || "").toLowerCase().includes(s) && !String(item.bill_number || item.billNumber || "").toLowerCase().includes(s) && !String(item._branchName || "").toLowerCase().includes(s)) return false;
       }
       return true;
+    }).map((item: any) => {
+      return { ...item, credit: getEffectiveCreditForItem(item) };
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
-  }, [detailedIncomes, date, branchFilter, search]);
+  }, [detailedIncomes, date, branchFilter, search, credits, getEffectiveCreditForItem]);
 
   const getCreditAmountForItemInternal = (item: any) => numeric(item.credit ?? 0);
 
@@ -269,13 +268,10 @@ export default function DaySummaryPage() {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
     if (!billNo || billNo === "-") return undefined;
     const itemBranch = String(item._branchId || getRecordBranchId(item) || "");
-    const itemDate = String(item.date || "").slice(0, 10);
     return credits.find((c: any) => {
       if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
       const cBranch = String(c._branchId || getRecordBranchId(c) || "");
       if (itemBranch && cBranch && itemBranch !== cBranch) return false;
-      const cDate = getCreditDateStr(c);
-      if (itemDate && cDate && itemDate !== cDate) return false;
       return true;
     });
   };
@@ -465,7 +461,7 @@ export default function DaySummaryPage() {
               <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.05] p-5">
                 <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase flex items-center gap-2"><CreditCard size={13} /> Total Credit • {date === "all" ? "All Dates" : date}</p>
                 <p className="mt-3 text-2xl font-black text-amber-400">{fmt(totalCredit)}</p>
-                <p className="mt-1 text-[10px] text-slate-500">Sales Incomes Credit wala ekathuwa • Orphan {fmt(orphanCreditTotal)} Total eke naa • {creditorRows.length} creditors</p>
+                <p className="mt-1 text-[10px] text-slate-500">Sales Incomes Credit + Creditors Fallback • Orphan {fmt(orphanCreditTotal)} Total eke naa • {creditorRows.length} creditors</p>
               </div>
               <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
                 <p className="text-[10px] font-bold tracking-widest text-slate-500 uppercase">Total Income • Paid + Credit</p>
@@ -497,18 +493,18 @@ export default function DaySummaryPage() {
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-blue-500/20 bg-blue-500/5 px-4 py-4 text-center">
                     <span className="rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Paid</span><span className="block text-base font-black text-emerald-400">{fmt(totalPaid)}</span><span className="block text-[10px] text-slate-500">{totalBills} bills</span></span>
                     <span className="text-xl font-black text-slate-400"><Plus size={18} /></span>
-                    <span className="rounded-xl bg-amber-500/15 border border-amber-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Credit</span><span className="block text-base font-black text-amber-400">{fmt(totalCredit)}</span><span className="block text-[10px] text-slate-500">Sales Incomes Credit</span></span>
+                    <span className="rounded-xl bg-amber-500/15 border border-amber-500/30 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Credit</span><span className="block text-base font-black text-amber-400">{fmt(totalCredit)}</span><span className="block text-[10px] text-slate-500">Sales Incomes Credit + Fallback</span></span>
                     <span className="text-xl font-black text-slate-400"><Equal size={18} /></span>
                     <span className="rounded-xl bg-blue-500/15 border border-blue-500/40 px-4 py-2"><span className="block text-[10px] text-slate-400 uppercase font-bold">Total Income</span><span className="block text-base font-black text-white">{fmt(totalIncome)}</span><span className="block text-[10px] text-slate-500">Sales Incomes Total Amount</span></span>
                   </div>
-                  <p className="mt-3 text-[11px] text-slate-500">📌 Total Paid + Total Credit enne sales_incomes walin ma - sales_credits table eken aaye ganna epa • Orphan Credit Total eke naa</p>
+                  <p className="mt-3 text-[11px] text-slate-500">📌 Total Paid + Total Credit enne sales_incomes walin - sales_incomes.credit = 0 nam Creditors eken gannawa • Orphan Credit Total eke naa</p>
                 </>
               )}
             </div>
 
             <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
               <div className="flex items-center justify-between">
-                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><Receipt size={14} className="text-red-400" /> Registered Sales Incomes Ledger</h3><p className="text-[10px] text-slate-500 mt-1">{filteredDetailedIncomes.length} records found • Total Credit {fmt(detailTotalCredit)} = Sales Incomes Credit • Orphan {fmt(orphanCreditTotal)} Total eke naa</p></div>
+                <div><h3 className="flex items-center gap-2 font-bold uppercase tracking-wider"><Receipt size={14} className="text-red-400" /> Registered Sales Incomes Ledger</h3><p className="text-[10px] text-slate-500 mt-1">{filteredDetailedIncomes.length} records found • Total Credit {fmt(detailTotalCredit)} • Orphan {fmt(orphanCreditTotal)} Total eke naa</p></div>
                 <button onClick={() => setShowSalesIncomes(!showSalesIncomes)} className="px-3 py-2 bg-slate-900 border border-white/10 rounded-xl text-[10px] font-bold">{showSalesIncomes ? "Hide" : "Show"}</button>
               </div>
               {showSalesIncomes && (
@@ -517,7 +513,7 @@ export default function DaySummaryPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-4">
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {detailTotalAmountAfterDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid + Credit = Sales Incomes Total Amount</p></div>
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {detailTotalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Sales Incomes Credit wala ekathuwa</p></div>
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Sales Incomes Credit + Fallback</p></div>
                       <div className="rounded-xl border border-white/[0.06] bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid - Credit</p><p className="mt-1 text-lg font-black text-amber-400">LKR {detailTotalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
                     </div>
                   )}
