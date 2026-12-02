@@ -275,10 +275,10 @@ function SalesIncomesContent() {
   const totalCreditTop = useMemo(() => matchedCreditTotal + orphanCreditTotal, [matchedCreditTotal, orphanCreditTotal]);
 
   const totalPaid = filteredIncomes.reduce((total, item) => total + getEffectivePaidForItem(item), 0);
+  const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   const totalDiscount = filteredIncomes.reduce((total, item) => total + getEffectiveDiscountForItem(item), 0);
-  // ✅ FINAL - Total Amount = Paid + Discount, Paid + Credit NA A
-  // Proof: Card eke yatin Paid+Discount saha Paid+Credit dekama pennanawa
-  const totalAmount = totalPaid + totalDiscount;
+  // ✅ OPTION B - Total Amount = Paid + Credit
+  const totalAmount = totalPaid + totalCreditTop;
 
   const getCreditStatus = (promiseDate: string) => {
     const d = (promiseDate || "").slice(0, 10);
@@ -573,7 +573,7 @@ function SalesIncomesContent() {
           </div>
           {!isLoading && filteredIncomes.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid+Credit nam {(totalPaid + totalCreditTop).toLocaleString(undefined, { minimumFractionDigits: 2 })} - meka NA A</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala (Manual)</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
