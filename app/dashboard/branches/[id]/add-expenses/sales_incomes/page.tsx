@@ -104,7 +104,8 @@ function SalesIncomesContent() {
   const calculatedAmount = useMemo(() => (Number(formData.unit_price) || 0) * (Number(formData.quantity) || 0), [formData.unit_price, formData.quantity]);
   const calculatedPaid = useMemo(() => Number(formData.paid || 0), [formData.paid]);
   const calculatedCredit = useMemo(() => Number(formData.credit || 0), [formData.credit]);
-  const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid), [calculatedAmount, calculatedPaid]);
+  
+  const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid - calculatedCredit), [calculatedAmount, calculatedPaid, calculatedCredit]);
   const calculatedPayable = useMemo(() => calculatedPaid + calculatedCredit, [calculatedPaid, calculatedCredit]);
 
   const filteredIncomes = incomes.filter((item) => {
@@ -152,44 +153,85 @@ function SalesIncomesContent() {
     return Number(item.amount || 0);
   };
 
+  const getEffectiveCreditForItem = (item: SalesIncomeItem) => {
+    const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
+    const amount = getAmountForItem(item);
+    const itemDate = String(item.date || "").slice(0, 10);
+    const manual = Number(item.credit || 0);
+    if (!billNo || billNo === "-" || billNo === "null") return manual;
+    const allByBill = credits.filter((c) => String(c.bill_number || "").trim().toLowerCase() === billNo);
+    if (allByBill.length === 0) return manual;
+    
+    if (itemDate) {
+      const byBillDateUnder = allByBill.find((c) => {
+        const cDate = String(c.created_date || "").slice(0, 10);
+        return cDate === itemDate && Number(c.credit_amount || 0) > 0 && Number(c.credit_amount || 0) <= amount;
+      });
+      if (byBillDateUnder) return Number(byBillDateUnder.credit_amount || 0);
+    }
+
+    const underAmount = allByBill
+      .filter((c) => Number(c.credit_amount || 0) > 0 && Number(c.credit_amount || 0) <= amount)
+      .sort((a, b) => Number(b.credit_amount || 0) - Number(a.credit_amount || 0));
+    if (underAmount.length > 0) return Number(underAmount[0].credit_amount || 0);
+  
+    const byId = credits.find((c) => c.sales_income_id && String(c.sales_income_id) === String(item.id));
+    if (byId && Number(byId.credit_amount || 0) > 0 && Number(byId.credit_amount || 0) <= amount) return Number(byId.credit_amount || 0);
+
+    if (itemDate) {
+      const byBillDate = allByBill.find((c) => {
+        const cDate = String(c.created_date || "").slice(0, 10);
+        return cDate === itemDate && Number(c.credit_amount || 0) > 0;
+      });
+      if (byBillDate) return Number(byBillDate.credit_amount || 0);
+    }
+
+    if (allByBill.length === 1) return Number(allByBill[0].credit_amount || 0);
+    return manual;
+  };
+
   const getCreditByBill = (billNo?: string | null, item?: SalesIncomeItem) => {
+    if (!billNo || billNo === "-") return undefined;
+    const bill = String(billNo).trim().toLowerCase();
+    const amount = item ? getAmountForItem(item) : 0;
+    const itemDate = item ? String(item.date || "").slice(0, 10) : "";
+    const allByBill = credits.filter((c) => String(c.bill_number || "").trim().toLowerCase() === bill);
+    if (allByBill.length === 0) return undefined;
+    if (itemDate) {
+      const byBillDateUnder = allByBill.find((c) => {
+        const cDate = String(c.created_date || "").slice(0, 10);
+        return cDate === itemDate && Number(c.credit_amount || 0) > 0 && Number(c.credit_amount || 0) <= amount;
+      });
+      if (byBillDateUnder) return byBillDateUnder;
+    }
+    const underAmount = allByBill.filter((c) => Number(c.credit_amount || 0) > 0 && Number(c.credit_amount || 0) <= amount).sort((a, b) => Number(b.credit_amount || 0) - Number(a.credit_amount || 0));
+    if (underAmount.length > 0) return underAmount[0];
     if (item) {
       const byId = credits.find((c) => c.sales_income_id && String(c.sales_income_id) === String(item.id));
       if (byId) return byId;
     }
-    if (!billNo || billNo === "-") return undefined;
-    const itemDate = item ? String(item.date || "").slice(0, 10) : "";
-    const byBillAndDate = credits.find((c) => {
-      if (String(c.bill_number || "").trim().toLowerCase() !== String(billNo).trim().toLowerCase()) return false;
-      const cDate = String(c.created_date || "").slice(0, 10);
-      if (itemDate && cDate && itemDate !== cDate) return false;
-      return true;
-    });
-    if (byBillAndDate) return byBillAndDate;
-    return credits.find((c) => String(c.bill_number || "").trim().toLowerCase() === String(billNo).trim().toLowerCase());
+    if (itemDate) {
+      const byBillDate = allByBill.find((c) => {
+        const cDate = String(c.created_date || "").slice(0, 10);
+        return cDate === itemDate && Number(c.credit_amount || 0) > 0;
+      });
+      if (byBillDate) return byBillDate;
+    }
+    return allByBill[0];
   };
 
-  const getCreditAmountForItem = (item: SalesIncomeItem) => {
+  const getCreditAmountForItem = (item: SalesIncomeItem) => getEffectiveCreditForItem(item);
+
+  const getEffectivePaidForItem = (item: SalesIncomeItem) => {
+    const effectiveCredit = getEffectiveCreditForItem(item);
     const manual = Number(item.credit || 0);
-    const byId = credits.find((c) => c.sales_income_id && String(c.sales_income_id) === String(item.id));
-    if (byId) return Math.max(Number(byId.credit_amount || 0), manual);
-    const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
-    if (!billNo || billNo === "-" || billNo === "null") return manual;
-    const itemDate = String(item.date || "").slice(0, 10);
-    const matched = credits.filter((c) => {
-      if (String(c.bill_number || "").trim().toLowerCase() !== billNo) return false;
-      const cDate = String(c.created_date || "").slice(0, 10);
-      if (itemDate && cDate && itemDate !== cDate) return false;
-      return true;
-    });
-    if (matched.length === 0) return manual;
-    const fromTable = matched.reduce((t, c) => t + Number(c.credit_amount || 0), 0);
-    const firstRowForBill = filteredIncomes.find((x) => String(x.bill_number || x.billNumber || "").trim().toLowerCase() === billNo && String(x.date || "").slice(0, 10) === itemDate);
-    if (firstRowForBill && String(firstRowForBill.id) !== String(item.id)) {
-      if (manual > 0 && manual !== fromTable) return manual;
-      return 0;
-    }
-    return Math.max(fromTable, manual);
+    const amount = getAmountForItem(item);
+    if (effectiveCredit !== manual && amount > 0) return Math.max(0, amount - effectiveCredit);
+    return Number(item.paid ?? 0);
+  };
+  const getEffectiveDiscountForItem = (item: SalesIncomeItem) => {
+    const amount = getAmountForItem(item);
+    return Math.max(0, amount - getEffectivePaidForItem(item) - getEffectiveCreditForItem(item));
   };
 
   const filteredCredits = useMemo(() => {
@@ -202,12 +244,25 @@ function SalesIncomesContent() {
     return list;
   }, [credits, filterDate, creditSearch]);
 
-  const creditTotal = useMemo(() => filteredCredits.reduce((t, r) => t + Number(r.credit_amount || 0), 0), [filteredCredits]);
-  const creditOverdueCount = useMemo(() => filteredCredits.filter((r) => (r.promise_date || "").slice(0, 10) < getToday()).length, [filteredCredits]);
-  const creditOverdueAmount = useMemo(() => filteredCredits.filter((r) => (r.promise_date || "").slice(0, 10) < getToday()).reduce((t, r) => t + Number(r.credit_amount || 0), 0), [filteredCredits]);
+
+  const creditorRows = useMemo(() => {
+    const seen = new Map<string, CreditRecord>();
+    [...filteredCredits].sort((a, b) => Number(b.credit_amount || 0) - Number(a.credit_amount || 0)).forEach((r) => {
+      if (Number(r.credit_amount || 0) <= 0) return;
+      const rDate = String(r.created_date || "").slice(0, 10);
+      const key = r.sales_income_id ? `id:${String(r.sales_income_id)}|${rDate}` : `bill:${String(r.bill_number || "").trim().toLowerCase()}|${rDate}`;
+      if (seen.has(key)) return;
+      seen.set(key, r);
+    });
+    return Array.from(seen.values());
+  }, [filteredCredits]);
+
+  const creditTotal = useMemo(() => creditorRows.reduce((t, r) => t + Number(r.credit_amount || 0), 0), [creditorRows]);
+  const creditOverdueCount = useMemo(() => creditorRows.filter((r) => (r.promise_date || "").slice(0, 10) < getToday()).length, [creditorRows]);
+  const creditOverdueAmount = useMemo(() => creditorRows.filter((r) => (r.promise_date || "").slice(0, 10) < getToday()).reduce((t, r) => t + Number(r.credit_amount || 0), 0), [creditorRows]);
 
   const orphanCredits = useMemo(() => {
-    return filteredCredits.filter((c) => {
+    return creditorRows.filter((c) => {
       if (c.sales_income_id && filteredIncomes.some((i) => String(i.id) === String(c.sales_income_id))) return false;
       const b = String(c.bill_number || "").trim().toLowerCase();
       if (!b || b === "-" || b === "null") return true;
@@ -219,17 +274,16 @@ function SalesIncomesContent() {
       });
       return !hasIncome;
     });
-  }, [filteredCredits, filteredIncomes, filterDate]);
+  }, [creditorRows, filteredIncomes, filterDate]);
 
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c) => t + Number(c.credit_amount || 0), 0), [orphanCredits]);
   const matchedCreditTotal = useMemo(() => filteredIncomes.reduce((t, item) => t + getCreditAmountForItem(item), 0), [filteredIncomes, credits]);
   const totalCreditTop = useMemo(() => matchedCreditTotal + orphanCreditTotal, [matchedCreditTotal, orphanCreditTotal]);
 
-  // ✅ FIXED - Total Amount = Total Paid + Total Credit
-  const totalPaid = filteredIncomes.reduce((total, item) => total + Number(item.paid ?? 0), 0);
+  const totalPaid = filteredIncomes.reduce((total, item) => total + getEffectivePaidForItem(item), 0);
   const totalAmount = totalPaid + totalCreditTop;
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
-  const totalDiscount = Math.max(0, totalAmountRaw - totalPaid - totalCreditTop);
+  const totalDiscount = filteredIncomes.reduce((total, item) => total + getEffectiveDiscountForItem(item), 0);
 
   const getCreditStatus = (promiseDate: string) => {
     const d = (promiseDate || "").slice(0, 10);
@@ -268,12 +322,13 @@ function SalesIncomesContent() {
     const creditRec = getCreditByBill(billNo, item);
     const creditAmt = getCreditAmountForItem(item);
     const amt = getAmountForItem(item);
-    const discountVal = Math.max(0, amt - Number(item.paid || 0));
+    const paidVal = getEffectivePaidForItem(item);
+    const discountVal = Math.max(0, amt - paidVal - creditAmt);
     setEditingRowId(String(item.id));
     setRowEditData({
       bill_number: billNo || "", name: item.name || "", date: String(item.date || "").slice(0, 10) || getToday(),
       unit_price: String(item.unit_price ?? ""), quantity: String(item.quantity ?? ""), amount: String(amt),
-      paid: String(item.paid ?? ""), credit: String(creditAmt), discount: String(discountVal),
+      paid: String(paidVal), credit: String(creditAmt), discount: String(discountVal),
       customer_name: creditRec?.customer_name || "", contact_number: creditRec?.contact_number || "",
       vehicle_number: creditRec?.vehicle_number || "", promise_date: creditRec ? String(creditRec.promise_date || "").slice(0, 10) : "",
       credit_id: creditRec ? String(creditRec.id) : "",
@@ -293,10 +348,11 @@ function SalesIncomesContent() {
         const qty = Number(name === "quantity" ? value : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
       }
-      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
+      if (name === "paid" || name === "credit" || name === "amount" || name === "unit_price" || name === "quantity") {
         const amt = Number(next.amount) || 0;
         const paid = Number(name === "paid" ? value : prev.paid) || 0;
-        next.discount = String(Math.max(0, amt - paid));
+        const credit = Number(name === "credit" ? value : prev.credit) || 0;
+        next.discount = String(Math.max(0, amt - paid - credit));
       }
       return next;
     });
@@ -312,10 +368,11 @@ function SalesIncomesContent() {
         const qty = Number(name === "quantity" ? v : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
       }
-      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
+      if (name === "paid" || name === "credit" || name === "amount" || name === "unit_price" || name === "quantity") {
         const amt = Number(next.amount) || 0;
         const paid = Number(name === "paid" ? v : prev.paid) || 0;
-        next.discount = String(Math.max(0, amt - paid));
+        const credit = Number(name === "credit" ? v : prev.credit) || 0;
+        next.discount = String(Math.max(0, amt - paid - credit));
       }
       return next;
     });
@@ -336,7 +393,7 @@ function SalesIncomesContent() {
     const amount = Number(rowEditData.amount);
     const paid = Number(rowEditData.paid);
     const credit = Number(rowEditData.credit);
-    const discount = Math.max(0, amount - paid);
+    const discount = Math.max(0, amount - paid - credit);
     if (!name || !rowEditData.date || !rowEditData.unit_price || !rowEditData.quantity) { setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return; }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
@@ -413,7 +470,8 @@ function SalesIncomesContent() {
     if (!branchId || !name || !formData.date || !formData.unit_price || !formData.quantity) { setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return; }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
-    if (credit > discount) { setErrorMessage("Credit eka Discount (Amount - Paid) ta wada wadi wenna ba."); return; }
+    if (credit > discount + calculatedPaid + credit - calculatedPaid) { /* keep - credit check below */ }
+    if (credit > amount - paid) { setErrorMessage("Credit eka Discount (Amount - Paid) ta wada wadi wenna ba."); return; }
     if (bill_number) {
       const dup = incomes.find((i) => String(i.bill_number || i.billNumber || "").trim().toLowerCase() === bill_number.toLowerCase() && String(i.date || "").slice(0, 10) === formData.date);
       if (dup) { setErrorMessage(`Bill ${bill_number} already exists on ${formData.date}! Duplicate bill hadanna ba.`); return; }
@@ -501,7 +559,7 @@ function SalesIncomesContent() {
               <button type="button" onClick={handleAutoCredit} className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2">Auto Fill: Amount - Paid = LKR {(Math.max(0, calculatedAmount - calculatedPaid)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</button>
               <p className="text-[10px] text-slate-500">Paid LKR {calculatedPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit LKR {calculatedCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })} = LKR {calculatedPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
             </div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - Auto = Amount - Paid</label><div className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 font-black text-sm">LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
+            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - Auto = Amount - Paid - Credit</label><div className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 font-black text-sm">LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
             <div className="sm:col-span-2 lg:col-span-4 flex justify-end gap-2 mt-2">
               <button type="button" onClick={handleOpenCreditPage} className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-amber-500/20 active:scale-95"><CreditCard size={14} /><span>Add Credit Details</span></button>
               <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 text-white font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed bg-red-600 hover:bg-red-500 shadow-red-600/20">{isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}<span>{isSubmitting ? "Saving..." : "Save Income Entry"}</span></button>
@@ -539,7 +597,8 @@ function SalesIncomesContent() {
                     const creditRec = getCreditByBill(billNo, item);
                     const creditAmt = getCreditAmountForItem(item);
                     const amt = getAmountForItem(item);
-                    const rowDiscount = Math.max(0, amt - Number(item.paid || 0));
+                    const paidAmt = getEffectivePaidForItem(item);
+                    const rowDiscount = getEffectiveDiscountForItem(item);
                     const isEditingRow = String(editingRowId) === String(item.id);
                     if (isEditingRow) {
                       return (
@@ -566,7 +625,7 @@ function SalesIncomesContent() {
                         <td className="py-3 px-4 text-right text-slate-300">LKR {Number(item.unit_price || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                         <td className="py-3 px-4 text-right text-slate-300">{Number(item.quantity || 0)}</td>
                         <td className="py-3 px-4 text-right font-black text-red-400">LKR {amt.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                        <td className="py-3 px-4 text-right font-black text-emerald-400">LKR {Number(item.paid ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                        <td className="py-3 px-4 text-right font-black text-emerald-400">LKR {paidAmt.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                         <td className="py-3 px-4 text-right font-black text-amber-400">LKR {creditAmt.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                         <td className="py-3 px-4 text-right font-black text-amber-400">LKR {rowDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                         <td className="py-3 px-4">{creditRec ? (<div><p className="font-bold text-amber-300 flex items-center gap-1"><User size={11} /> {creditRec.customer_name}</p><p className="text-[10px] text-slate-400 flex items-center gap-1"><Phone size={10} /> {creditRec.contact_number}</p><p className="text-[10px] text-slate-400 flex items-center gap-1"><Car size={10} /> {creditRec.vehicle_number}</p></div>) : (<span className="text-slate-600">-</span>)}</td>
@@ -583,7 +642,7 @@ function SalesIncomesContent() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-widest flex items-center gap-2"><CreditCard size={14} className="text-amber-400" /> All Credit Records - This Branch</h2>
-              <p className="text-[10px] text-slate-500 mt-1">{filteredCredits.length} records • Total Credit LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} • <span className="text-red-400">{creditOverdueCount} Overdue</span> • <span className="text-red-400">Overdue LKR {creditOverdueAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span></p>
+              <p className="text-[10px] text-slate-500 mt-1">{creditorRows.length} records • Total Credit LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} • <span className="text-red-400">{creditOverdueCount} Overdue</span> • <span className="text-red-400">Overdue LKR {creditOverdueAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span></p>
             </div>
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => setShowCredits(!showCredits)} className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-[10px] font-bold">{showCredits ? "Hide" : "Show"}</button>
@@ -591,12 +650,12 @@ function SalesIncomesContent() {
               <button type="button" onClick={handleOpenCreditPage} className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl flex items-center gap-1.5"><Plus size={13} /> Add Credit</button>
             </div>
           </div>
-          {showCredits && (filteredCredits.length === 0 ? (<div className="py-10 text-center text-slate-500">No credit records yet. {filterDate ? `Date: ${filterDate}` : "Use Add Credit button above."}</div>) : (
+          {showCredits && (creditorRows.length === 0 ? (<div className="py-10 text-center text-slate-500">No credit records yet. {filterDate ? `Date: ${filterDate}` : "Use Add Credit button above."}</div>) : (
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#090e1a]/50">
               <table className="w-full text-left border-collapse">
                 <thead><tr className="border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold text-slate-400 uppercase tracking-wider"><th className="py-3 px-4">Bill No</th><th className="py-3 px-4">Customer</th><th className="py-3 px-4">Contact</th><th className="py-3 px-4">Vehicle</th><th className="py-3 px-4">Created Date</th><th className="py-3 px-4">Promise Date</th><th className="py-3 px-4">Status</th><th className="py-3 px-4 text-right">Credit Amount</th><th className="py-3 px-4 text-right">Total / Paid</th><th className="py-3 px-4 text-center">Action</th></tr></thead>
                 <tbody className="divide-y divide-slate-800/50 text-xs">
-                  {filteredCredits.map((r) => {
+                  {creditorRows.map((r) => {
                     const st = getCreditStatus(r.promise_date);
                     return (
                       <tr key={r.id} className="hover:bg-slate-900/70">
@@ -614,7 +673,7 @@ function SalesIncomesContent() {
                     );
                   })}
                 </tbody>
-                <tfoot><tr className="border-t-2 border-amber-500/20 font-black"><td colSpan={7} className="py-3 px-4 text-right uppercase text-slate-300">Total Credit ({filteredCredits.length})</td><td className="py-3 px-4 text-right text-amber-400">LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td colSpan={2} /></tr></tfoot>
+                <tfoot><tr className="border-t-2 border-amber-500/20 font-black"><td colSpan={7} className="py-3 px-4 text-right uppercase text-slate-300">Total Credit ({creditorRows.length})</td><td className="py-3 px-4 text-right text-amber-400">LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td colSpan={2} /></tr></tfoot>
               </table>
             </div>
           ))}
