@@ -104,7 +104,6 @@ function SalesIncomesContent() {
   const calculatedAmount = useMemo(() => (Number(formData.unit_price) || 0) * (Number(formData.quantity) || 0), [formData.unit_price, formData.quantity]);
   const calculatedPaid = useMemo(() => Number(formData.paid || 0), [formData.paid]);
   const calculatedCredit = useMemo(() => Number(formData.credit || 0), [formData.credit]);
-  
   const calculatedDiscountForm = useMemo(() => Number(formData.discount || 0), [formData.discount]);
   const calculatedPayable = useMemo(() => calculatedPaid + calculatedCredit, [calculatedPaid, calculatedCredit]);
   const calculatedBalance = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid - calculatedCredit - calculatedDiscountForm), [calculatedAmount, calculatedPaid, calculatedCredit, calculatedDiscountForm]);
@@ -218,14 +217,20 @@ function SalesIncomesContent() {
 
   const getCreditAmountForItem = (item: SalesIncomeItem) => getEffectiveCreditForItem(item);
 
-  
   const getEffectivePaidForItem = (item: SalesIncomeItem) => {
     return Number(item.paid ?? 0);
   };
 
+  // ✅ FIX - Discount Manual witharak penna one, parana Auto gana 0.00
+  // DB Discount == Amount - Paid nam eka parana Auto calculation eka -> 0 return karanna
+  // DB Discount != Amount - Paid nam eka Manual eka -> eka return karanna
   const getEffectiveDiscountForItem = (item: SalesIncomeItem) => {
-    if (item.discount != null && (item.discount as any) !== "") return Math.max(0, Number(item.discount || 0));
-    return Math.max(0, getAmountForItem(item) - getEffectivePaidForItem(item));
+    const amt = getAmountForItem(item);
+    const paid = getEffectivePaidForItem(item);
+    const dbDiscount = Number(item.discount ?? 0) || 0;
+    const autoDiscount = Math.max(0, amt - paid);
+    if (dbDiscount === autoDiscount) return 0;
+    return Math.max(0, dbDiscount);
   };
 
   const filteredCredits = useMemo(() => {
@@ -276,7 +281,6 @@ function SalesIncomesContent() {
   const totalPaid = filteredIncomes.reduce((total, item) => total + getEffectivePaidForItem(item), 0);
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   const totalDiscount = filteredIncomes.reduce((total, item) => total + getEffectiveDiscountForItem(item), 0);
-
   const totalAmount = totalPaid + totalCreditTop;
 
   const getCreditStatus = (promiseDate: string) => {
@@ -332,7 +336,6 @@ function SalesIncomesContent() {
 
   const handleCancelRowEdit = () => { setEditingRowId(null); setRowEditData(emptyRowEdit()); };
 
-  
   const handleRowInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setRowEditData((prev) => {
@@ -546,9 +549,9 @@ function SalesIncomesContent() {
               <p className="text-[10px] text-slate-500">Paid LKR {calculatedPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit LKR {calculatedCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })} = LKR {(calculatedPaid + calculatedCredit + calculatedDiscountForm).toLocaleString(undefined, { minimumFractionDigits: 2 })} | Balance LKR {calculatedBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
             </div>
             <div className="space-y-1.5">
-              <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - MANUAL</label>
-              <NoSpinnerInput name="discount" value={formData.discount} onChange={(v) => handleNumberChange("discount", v)} placeholder="Ex: 500.00 - 0 nam 0 danna" className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/40 rounded-xl text-amber-400 font-black focus:border-amber-500 focus:outline-none transition-colors" />
-              <p className="text-[10px] text-slate-500">Manual - Discount nathnam 0 / khali thiyanna. Auto hadanne naa.</p>
+              <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - MANUAL - Default 0.00</label>
+              <NoSpinnerInput name="discount" value={formData.discount} onChange={(v) => handleNumberChange("discount", v)} placeholder="0.00 - Discount nathnam 0 / khali thiyanna" className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/40 rounded-xl text-amber-400 font-black focus:border-amber-500 focus:outline-none transition-colors" />
+              <p className="text-[10px] text-slate-500">Manual - Auto hadanne naa. Discount nathnam 0.00 wenawa.</p>
             </div>
             <div className="sm:col-span-2 lg:col-span-4 flex justify-end gap-2 mt-2">
               <button type="button" onClick={handleOpenCreditPage} className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-amber-500/20 active:scale-95"><CreditCard size={14} /><span>Add Credit Details</span></button>
@@ -574,7 +577,7 @@ function SalesIncomesContent() {
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala (Manual)</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Manual</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Manual Only</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
             </div>
           )}
           {isLoading ? <div className="py-16 text-center flex flex-col items-center justify-center space-y-2"><Loader2 size={24} className="text-red-500 animate-spin" /><p className="text-slate-400">Loading branch entries...</p></div> : filteredIncomes.length === 0 ? <div className="py-16 text-center text-slate-500">{filterDate || filterName ? `No records found ${filterName ? `for "${filterName}"` : ""} ${filterDate ? `on ${filterDate}` : ""}.` : "No sales income records found for this branch."}</div> : (
