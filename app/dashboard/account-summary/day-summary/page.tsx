@@ -44,7 +44,6 @@ const getExpDate = (r: any) => String(
 
 const getRecordBranchId = (r: any) => String(r.branchId ?? r.branch_id ?? r.branch ?? r.branchID ?? "");
 
-
 const getAmountForItem = (item: any) => {
   const up = numeric(item.unit_price ?? 0);
   const qty = numeric(item.quantity ?? 0);
@@ -102,7 +101,6 @@ export default function DaySummaryPage() {
       const normalizedSummary = summaryData.map((r: any) => {
         const paid = numeric(r.totalPaid ?? r.total_paid ?? r.paid ?? r.paid_amount ?? 0);
         const credit = numeric(r.totalCredit ?? r.total_credit ?? r.credit ?? 0);
-
         const discount = numeric(r.totalDiscount ?? r.total_discount ?? r.discount ?? 0);
         const bid = String(r._forcedBranchId || getRecordBranchId(r) || r.branchId || r.branch_id || "");
         return { branchId: bid, branchName: getName(bid, r.branchName || r.branch_name), date: String(r.date || "").slice(0, 10), paid, credit, income: paid + credit, amount: paid + credit, discount, count: numeric(r.entriesCount ?? r.entries_count ?? 0) };
@@ -263,6 +261,7 @@ export default function DaySummaryPage() {
     return Array.from(seenBill.values());
   }, [filteredCredits]);
 
+  
   const filteredDetailedIncomes = useMemo(() => {
     return detailedIncomes.filter((item: any) => {
       if (date !== "all" && String(item.date || "").slice(0, 10) !== date) return false;
@@ -274,13 +273,7 @@ export default function DaySummaryPage() {
       return true;
     }).map((item: any) => {
       const effectiveCredit = getEffectiveCreditForItem(item);
-      const amount = getAmountForItem(item);
-      const dbCredit = numeric(item.credit ?? 0);
-      let effectivePaid = numeric(item.paid ?? 0);
-      if (effectiveCredit !== dbCredit && amount > 0) {
-        effectivePaid = Math.max(0, amount - effectiveCredit);
-      }
-      return { ...item, credit: effectiveCredit, paid: effectivePaid };
+      return { ...item, credit: effectiveCredit, paid: numeric(item.paid ?? 0) };
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [detailedIncomes, date, branchFilter, search, credits, getEffectiveCreditForItem]);
 
