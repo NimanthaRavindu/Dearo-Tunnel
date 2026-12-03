@@ -543,12 +543,10 @@ function SalesIncomesContent() {
               <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><CreditCard size={12} />Credit (LKR) - MANUAL</label>
               <NoSpinnerInput name="credit" value={formData.credit} onChange={(v) => handleNumberChange("credit", v)} placeholder="Ex: 25000.00" className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/40 rounded-xl text-amber-400 font-black focus:border-amber-500 focus:outline-none transition-colors" />
               <button type="button" onClick={handleAutoCredit} className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2">Auto Fill: Amount - Paid - Discount = LKR {(Math.max(0, calculatedAmount - calculatedPaid - calculatedDiscountForm)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</button>
-              <p className="text-[10px] text-slate-500">Paid LKR {calculatedPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit LKR {calculatedCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })} = LKR {(calculatedPaid + calculatedCredit + calculatedDiscountForm).toLocaleString(undefined, { minimumFractionDigits: 2 })} | Balance LKR {calculatedBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
             </div>
             <div className="space-y-1.5">
               <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - MANUAL - Default 0.00</label>
               <NoSpinnerInput name="discount" value={formData.discount} onChange={(v) => handleNumberChange("discount", v)} placeholder="0.00 - Discount nathnam 0 / khali thiyanna" className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/40 rounded-xl text-amber-400 font-black focus:border-amber-500 focus:outline-none transition-colors" />
-              <p className="text-[10px] text-slate-500">Manual - Auto hadanne naa. Discount nathnam 0.00 wenawa.</p>
             </div>
             <div className="sm:col-span-2 lg:col-span-4 flex justify-end gap-2 mt-2">
               <button type="button" onClick={handleOpenCreditPage} className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-amber-500/20 active:scale-95"><CreditCard size={14} /><span>Add Credit Details</span></button>
