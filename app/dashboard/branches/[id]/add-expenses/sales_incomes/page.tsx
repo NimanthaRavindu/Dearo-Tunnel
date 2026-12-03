@@ -23,7 +23,7 @@ interface SalesIncomeItem {
 
 interface SalesIncomeFormData {
   bill_number: string; name: string; date: string;
-  unit_price: string; quantity: string; paid: string; credit: string;
+  unit_price: string; quantity: string; paid: string; credit: string; discount: string;
 }
 
 interface RowEditData {
@@ -99,13 +99,15 @@ function SalesIncomesContent() {
   const [isRowSaving, setIsRowSaving] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [formData, setFormData] = useState<SalesIncomeFormData>({ bill_number: "", name: "", date: getToday(), unit_price: "", quantity: "", paid: "", credit: "" });
+  const [formData, setFormData] = useState<SalesIncomeFormData>({ bill_number: "", name: "", date: getToday(), unit_price: "", quantity: "", paid: "", credit: "", discount: "" });
 
   const calculatedAmount = useMemo(() => (Number(formData.unit_price) || 0) * (Number(formData.quantity) || 0), [formData.unit_price, formData.quantity]);
   const calculatedPaid = useMemo(() => Number(formData.paid || 0), [formData.paid]);
   const calculatedCredit = useMemo(() => Number(formData.credit || 0), [formData.credit]);
-  const calculatedDiscountForm = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid), [calculatedAmount, calculatedPaid]);
+  
+  const calculatedDiscountForm = useMemo(() => Number(formData.discount || 0), [formData.discount]);
   const calculatedPayable = useMemo(() => calculatedPaid + calculatedCredit, [calculatedPaid, calculatedCredit]);
+  const calculatedBalance = useMemo(() => Math.max(0, calculatedAmount - calculatedPaid - calculatedCredit - calculatedDiscountForm), [calculatedAmount, calculatedPaid, calculatedCredit, calculatedDiscountForm]);
 
   const filteredIncomes = incomes.filter((item) => {
     const matchDate = filterDate ? item.date.slice(0, 10) === filterDate : true;
@@ -216,17 +218,14 @@ function SalesIncomesContent() {
 
   const getCreditAmountForItem = (item: SalesIncomeItem) => getEffectiveCreditForItem(item);
 
+  
   const getEffectivePaidForItem = (item: SalesIncomeItem) => {
-    const effectiveCredit = getEffectiveCreditForItem(item);
-    const manual = Number(item.credit || 0);
-    const amount = getAmountForItem(item);
-    if (effectiveCredit !== manual && amount > 0) return Math.max(0, amount - effectiveCredit);
     return Number(item.paid ?? 0);
   };
 
   const getEffectiveDiscountForItem = (item: SalesIncomeItem) => {
-    const amount = getAmountForItem(item);
-    return Math.max(0, amount - getEffectivePaidForItem(item));
+    if (item.discount != null && (item.discount as any) !== "") return Math.max(0, Number(item.discount || 0));
+    return Math.max(0, getAmountForItem(item) - getEffectivePaidForItem(item));
   };
 
   const filteredCredits = useMemo(() => {
@@ -277,7 +276,7 @@ function SalesIncomesContent() {
   const totalPaid = filteredIncomes.reduce((total, item) => total + getEffectivePaidForItem(item), 0);
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   const totalDiscount = filteredIncomes.reduce((total, item) => total + getEffectiveDiscountForItem(item), 0);
-  // ✅ OPTION B - Total Amount = Paid + Credit
+
   const totalAmount = totalPaid + totalCreditTop;
 
   const getCreditStatus = (promiseDate: string) => {
@@ -300,7 +299,7 @@ function SalesIncomesContent() {
   };
 
   const handleAutoCredit = () => {
-    const auto = Math.max(0, calculatedAmount - calculatedPaid);
+    const auto = Math.max(0, calculatedAmount - calculatedPaid - calculatedDiscountForm);
     setFormData((prev) => ({ ...prev, credit: auto > 0 ? String(auto) : "" }));
   };
 
@@ -318,7 +317,7 @@ function SalesIncomesContent() {
     const creditAmt = getCreditAmountForItem(item);
     const amt = getAmountForItem(item);
     const paidVal = getEffectivePaidForItem(item);
-    const discountVal = Math.max(0, amt - paidVal);
+    const discountVal = getEffectiveDiscountForItem(item);
     setEditingRowId(String(item.id));
     setRowEditData({
       bill_number: billNo || "", name: item.name || "", date: String(item.date || "").slice(0, 10) || getToday(),
@@ -333,9 +332,9 @@ function SalesIncomesContent() {
 
   const handleCancelRowEdit = () => { setEditingRowId(null); setRowEditData(emptyRowEdit()); };
 
+  
   const handleRowInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    if (name === "discount") return;
     setRowEditData((prev) => {
       const next = { ...prev, [name]: value };
       if (name === "unit_price" || name === "quantity") {
@@ -343,29 +342,18 @@ function SalesIncomesContent() {
         const qty = Number(name === "quantity" ? value : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
       }
-      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
-        const amt = Number(next.amount) || 0;
-        const paid = Number(name === "paid" ? value : prev.paid) || 0;
-        next.discount = String(Math.max(0, amt - paid));
-      }
       return next;
     });
     setErrorMessage("");
   };
 
   const handleRowNumberChange = (name: keyof RowEditData, v: string) => {
-    if (name === "discount") return;
     setRowEditData((prev) => {
       const next = { ...prev, [name]: v } as RowEditData;
       if (name === "unit_price" || name === "quantity") {
         const up = Number(name === "unit_price" ? v : prev.unit_price) || 0;
         const qty = Number(name === "quantity" ? v : prev.quantity) || 0;
         if (up > 0 && qty > 0) next.amount = String(up * qty);
-      }
-      if (name === "paid" || name === "amount" || name === "unit_price" || name === "quantity") {
-        const amt = Number(next.amount) || 0;
-        const paid = Number(name === "paid" ? v : prev.paid) || 0;
-        next.discount = String(Math.max(0, amt - paid));
       }
       return next;
     });
@@ -386,10 +374,13 @@ function SalesIncomesContent() {
     const amount = Number(rowEditData.amount);
     const paid = Number(rowEditData.paid);
     const credit = Number(rowEditData.credit);
-    const discount = Math.max(0, amount - paid);
+    const discount = Number(rowEditData.discount || 0);
     if (!name || !rowEditData.date || !rowEditData.unit_price || !rowEditData.quantity) { setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return; }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
+    if (discount < 0) { setErrorMessage("Discount cannot be less than 0."); return; }
+    if (discount > amount) { setErrorMessage("Discount cannot be greater than Amount."); return; }
+    if (paid + credit + discount > amount) { setErrorMessage(`Paid (${paid}) + Credit (${credit}) + Discount (${discount}) = ${paid + credit + discount} - Amount (${amount}) ta wada wadi wenna ba.`); return; }
     if (bill_number) {
       const dup = incomes.find((i) => String(i.id) !== String(editingRowId) && String(i.bill_number || i.billNumber || "").trim().toLowerCase() === bill_number.toLowerCase() && String(i.date || "").slice(0, 10) === rowEditData.date);
       if (dup) { setErrorMessage(`Bill ${bill_number} already exists on ${rowEditData.date}!`); return; }
@@ -463,7 +454,10 @@ function SalesIncomesContent() {
     if (!branchId || !name || !formData.date || !formData.unit_price || !formData.quantity) { setErrorMessage("Please complete Name, Date, Unit Price and Quantity."); return; }
     if (paid < 0) { setErrorMessage("Paid cannot be less than 0."); return; }
     if (paid > amount) { setErrorMessage("Paid cannot be greater than Amount."); return; }
-    if (credit > amount - paid) { setErrorMessage("Credit eka Discount (Amount - Paid) ta wada wadi wenna ba."); return; }
+    if (discount < 0) { setErrorMessage("Discount cannot be less than 0."); return; }
+    if (discount > amount) { setErrorMessage("Discount cannot be greater than Amount."); return; }
+    if (paid + credit + discount > amount) { setErrorMessage(`Paid (${paid}) + Credit (${credit}) + Discount (${discount}) = ${paid + credit + discount} - Amount (${amount}) ta wada wadi wenna ba.`); return; }
+    if (credit > amount - paid - discount) { setErrorMessage("Credit eka Amount - Paid - Discount ta wada wadi wenna ba."); return; }
     if (bill_number) {
       const dup = incomes.find((i) => String(i.bill_number || i.billNumber || "").trim().toLowerCase() === bill_number.toLowerCase() && String(i.date || "").slice(0, 10) === formData.date);
       if (dup) { setErrorMessage(`Bill ${bill_number} already exists on ${formData.date}! Duplicate bill hadanna ba.`); return; }
@@ -477,7 +471,7 @@ function SalesIncomesContent() {
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error || "Failed to save sales income.");
-      setFormData({ bill_number: "", name: "", date: getToday(), unit_price: "", quantity: "", paid: "", credit: "" });
+      setFormData({ bill_number: "", name: "", date: getToday(), unit_price: "", quantity: "", paid: "", credit: "", discount: "" });
       setSuccessMessage(`Saved: Amount LKR ${amount.toFixed(2)} | Paid LKR ${paid.toFixed(2)} | Credit LKR ${credit.toFixed(2)} | Discount LKR ${discount.toFixed(2)}`);
       window.setTimeout(() => setSuccessMessage(""), 4000);
       await fetchSalesIncomes(); await fetchCredits();
@@ -548,10 +542,14 @@ function SalesIncomesContent() {
             <div className="space-y-1.5">
               <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><CreditCard size={12} />Credit (LKR) - MANUAL</label>
               <NoSpinnerInput name="credit" value={formData.credit} onChange={(v) => handleNumberChange("credit", v)} placeholder="Ex: 25000.00" className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/40 rounded-xl text-amber-400 font-black focus:border-amber-500 focus:outline-none transition-colors" />
-              <button type="button" onClick={handleAutoCredit} className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2">Auto Fill: Amount - Paid = LKR {(Math.max(0, calculatedAmount - calculatedPaid)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</button>
-              <p className="text-[10px] text-slate-500">Paid LKR {calculatedPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit LKR {calculatedCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })} = LKR {calculatedPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+              <button type="button" onClick={handleAutoCredit} className="text-[10px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2">Auto Fill: Amount - Paid - Discount = LKR {(Math.max(0, calculatedAmount - calculatedPaid - calculatedDiscountForm)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</button>
+              <p className="text-[10px] text-slate-500">Paid LKR {calculatedPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit LKR {calculatedCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })} = LKR {(calculatedPaid + calculatedCredit + calculatedDiscountForm).toLocaleString(undefined, { minimumFractionDigits: 2 })} | Balance LKR {calculatedBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
             </div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - Auto = Amount - Paid</label><div className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 font-black text-sm">LKR {calculatedDiscountForm.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5"><BadgePercent size={12} />Discount (LKR) - MANUAL</label>
+              <NoSpinnerInput name="discount" value={formData.discount} onChange={(v) => handleNumberChange("discount", v)} placeholder="Ex: 500.00 - 0 nam 0 danna" className="w-full px-3.5 py-2.5 bg-amber-500/10 border border-amber-500/40 rounded-xl text-amber-400 font-black focus:border-amber-500 focus:outline-none transition-colors" />
+              <p className="text-[10px] text-slate-500">Manual - Discount nathnam 0 / khali thiyanna. Auto hadanne naa.</p>
+            </div>
             <div className="sm:col-span-2 lg:col-span-4 flex justify-end gap-2 mt-2">
               <button type="button" onClick={handleOpenCreditPage} className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg shadow-amber-500/20 active:scale-95"><CreditCard size={14} /><span>Add Credit Details</span></button>
               <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 text-white font-bold rounded-xl transition-all flex items-center gap-2 shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed bg-red-600 hover:bg-red-500 shadow-red-600/20">{isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}<span>{isSubmitting ? "Saving..." : "Save Income Entry"}</span></button>
@@ -576,13 +574,13 @@ function SalesIncomesContent() {
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Amount</p><p className="mt-1 text-lg font-black text-red-400">LKR {totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Paid {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Paid</p><p className="mt-1 text-lg font-black text-emerald-400">LKR {totalPaid.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"><p className="text-[10px] uppercase tracking-wider text-amber-400">Total Credit - Nayata Ganna Mudala (Manual)</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalCreditTop.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p><p className="text-[10px] text-slate-500 mt-1">Matched {matchedCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Orphan {orphanCreditTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
-              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Amount - Paid</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4"><p className="text-[10px] uppercase tracking-wider text-slate-500">Total Discount = Manual</p><p className="mt-1 text-lg font-black text-amber-400">LKR {totalDiscount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
             </div>
           )}
           {isLoading ? <div className="py-16 text-center flex flex-col items-center justify-center space-y-2"><Loader2 size={24} className="text-red-500 animate-spin" /><p className="text-slate-400">Loading branch entries...</p></div> : filteredIncomes.length === 0 ? <div className="py-16 text-center text-slate-500">{filterDate || filterName ? `No records found ${filterName ? `for "${filterName}"` : ""} ${filterDate ? `on ${filterDate}` : ""}.` : "No sales income records found for this branch."}</div> : (
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#090e1a]/50">
               <table className="w-full text-left border-collapse">
-                <thead><tr className="border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold text-slate-400 uppercase tracking-wider"><th className="py-3 px-4">Bill No</th><th className="py-3 px-4">Name</th><th className="py-3 px-4">Date</th><th className="py-3 px-4 text-right">Unit Price</th><th className="py-3 px-4 text-right">Qty</th><th className="py-3 px-4 text-right">Amount (LKR)</th><th className="py-3 px-4 text-right">Paid (LKR)</th><th className="py-3 px-4 text-right">Credit (LKR)</th><th className="py-3 px-4 text-right">Discount (LKR)</th><th className="py-3 px-4">Credit Customer</th><th className="py-3 px-4 text-center">Action</th></tr></thead>
+                <thead><tr className="border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold text-slate-400 uppercase tracking-wider"><th className="py-3 px-4">Bill No</th><th className="py-3 px-4">Name</th><th className="py-3 px-4">Date</th><th className="py-3 px-4 text-right">Unit Price</th><th className="py-3 px-4 text-right">Qty</th><th className="py-3 px-4 text-right">Amount (LKR)</th><th className="py-3 px-4 text-right">Paid (LKR)</th><th className="py-3 px-4 text-right">Credit (LKR)</th><th className="py-3 px-4 text-right">Discount (LKR) - Manual</th><th className="py-3 px-4">Credit Customer</th><th className="py-3 px-4 text-center">Action</th></tr></thead>
                 <tbody className="divide-y divide-slate-800/50 text-xs">
                   {filteredIncomes.map((item) => {
                     const billNo = item.bill_number || item.billNumber || "-";
@@ -603,7 +601,7 @@ function SalesIncomesContent() {
                           <td className="py-3 px-2"><NoSpinnerInput name="amount" value={rowEditData.amount} onChange={(v) => handleRowNumberChange("amount", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="paid" value={rowEditData.paid} onChange={(v) => handleRowNumberChange("paid", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="credit" value={rowEditData.credit} onChange={(v) => handleRowNumberChange("credit", v)} className={inputCls} /></td>
-                          <td className="py-3 px-2"><NoSpinnerInput name="discount" value={rowEditData.discount} onChange={(v) => handleRowNumberChange("discount", v)} className={inputCls} disabled={true} /></td>
+                          <td className="py-3 px-2"><NoSpinnerInput name="discount" value={rowEditData.discount} onChange={(v) => handleRowNumberChange("discount", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><div className="space-y-1.5 min-w-[160px]"><input name="customer_name" value={rowEditData.customer_name} onChange={handleRowInputChange} className={inputCls} placeholder="Customer Name" /><input name="contact_number" value={rowEditData.contact_number} onChange={handleRowInputChange} className={inputCls} placeholder="Contact - 077..." /><input name="vehicle_number" value={rowEditData.vehicle_number} onChange={handleRowInputChange} className={inputCls} placeholder="Vehicle - EP..." /><input type="date" name="promise_date" value={rowEditData.promise_date} onChange={handleRowInputChange} className={`no-spinner ${inputCls}`} title="Promise Date" /><p className="text-[9px] text-slate-500">Promise Date</p></div></td>
                           <td className="py-3 px-2 text-center"><div className="flex flex-col gap-1.5"><button type="button" onClick={handleSaveRow} disabled={isRowSaving} className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-black uppercase disabled:opacity-50">{isRowSaving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save</button><button type="button" onClick={handleCancelRowEdit} disabled={isRowSaving} className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-[10px] font-black uppercase"><X size={12} /> Cancel</button></div></td>
                         </tr>
