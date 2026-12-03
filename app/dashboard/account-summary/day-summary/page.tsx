@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useState, useCallback } from "react";
-import { Calendar, Wallet, CreditCard, Building2, Loader2, Search, Download, Phone, Car, Receipt, TrendingDown, Scale, Plus, Equal, User, Trash2 } from "lucide-react";
+import { Calendar, Wallet, CreditCard, Building2, Loader2, Search, Download, Phone, Car, Receipt, TrendingDown, Scale, Plus, Equal, User } from "lucide-react";
 
 const fmt = (n: number) => `LKR ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const numeric = (v: any) => Number(v ?? 0) || 0;
@@ -48,20 +48,16 @@ const getAmountForItem = (item: any) => numeric(item.amount ?? 0);
 const getCreditAmountForItem = (item: any) => numeric(item.credit ?? 0);
 const getPaidForItem = (item: any) => numeric(item.paid ?? 0);
 
-// ✅ DISCOUNT = MANUAL WITHARAK - Auto calculation ekak naa
-// DB eke thiyena gana = Manual gana
-// Parana Auto gana nam (Amount-Paid / Amount-Paid-Credit ta sama nam) -> 0.00 penna
-// Aluth Manual gana nam -> eka penna
 const getDiscountForItem = (item: any) => {
   const amt = getAmountForItem(item);
   const paid = getPaidForItem(item);
   const credit = getCreditAmountForItem(item);
   const dbDiscount = numeric(item.discount ?? 0);
   if (dbDiscount === 0) return 0;
-  const auto1 = Math.max(0, amt - paid - credit); // Parana DaySummary Auto
-  const auto2 = Math.max(0, amt - paid); // Parana Sales Auto
-  if (dbDiscount === auto1 || dbDiscount === auto2) return 0; // Parana gana -> ayin karanna
-  return Math.max(0, dbDiscount); // Manual gana witharak penna
+  const autoDaySummary = Math.max(0, amt - paid - credit);
+  const autoSales = Math.max(0, amt - paid);
+  if (dbDiscount === autoDaySummary || dbDiscount === autoSales) return 0;
+  return Math.max(0, dbDiscount);
 };
 const calcAmount = getAmountForItem;
 const calcDiscount = getDiscountForItem;
@@ -82,8 +78,6 @@ export default function DaySummaryPage() {
   const [expenseRows, setExpenseRows] = useState<any[]>([]);
   const [allExpensesRaw, setAllExpensesRaw] = useState<any[]>([]);
   const [detailedIncomes, setDetailedIncomes] = useState<any[]>([]);
-  const [isClearingDiscount, setIsClearingDiscount] = useState(false);
-  const [clearMsg, setClearMsg] = useState("");
 
   const fetchAll = useCallback(async () => {
     setIsLoading(true);
@@ -112,6 +106,7 @@ export default function DaySummaryPage() {
       const normalizedSummary = summaryData.map((r: any) => {
         const paid = numeric(r.totalPaid ?? r.total_paid ?? r.paid ?? r.paid_amount ?? 0);
         const credit = numeric(r.totalCredit ?? r.total_credit ?? r.credit ?? 0);
+        
         const rawDiscount = numeric(r.totalDiscount ?? r.total_discount ?? r.discount ?? 0);
         const bid = String(r._forcedBranchId || getRecordBranchId(r) || r.branchId || r.branch_id || "");
         return { branchId: bid, branchName: getName(bid, r.branchName || r.branch_name), date: String(r.date || "").slice(0, 10), paid, credit, income: paid + credit, amount: paid + credit, discount: rawDiscount, count: numeric(r.entriesCount ?? r.entries_count ?? 0) };
@@ -289,41 +284,12 @@ export default function DaySummaryPage() {
       if (effectiveCredit !== dbCredit && amount > 0) {
         effectivePaid = Math.max(0, amount - effectiveCredit);
       }
+
       return { ...item, credit: effectiveCredit, paid: effectivePaid, discount: item.discount };
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [detailedIncomes, date, branchFilter, search, credits, getEffectiveCreditForItem]);
 
-  // ✅ Parana Discount okkoma DB eken ain karanna - 1 parak click karama athi
-  // Parana Auto gana thiyena okkoma row eke Discount eka 0 karanawa
-  // Manual gana thiyena row eka ain wenne naa
-  const handleClearOldDiscounts = async () => {
-    const oldRows = filteredDetailedIncomes.filter((item: any) => {
-      const db = numeric(item.discount ?? 0);
-      if (db === 0) return false;
-      const amt = numeric(item.amount ?? 0);
-      const paid = numeric(item.paid ?? 0);
-      const credit = numeric(item.credit ?? 0);
-      return db === Math.max(0, amt - paid - credit) || db === Math.max(0, amt - paid);
-    });
-    if (oldRows.length === 0) { setClearMsg("Parana Discount ekak naa - okkoma 0.00 ✅"); setTimeout(() => setClearMsg(""), 3000); return; }
-    if (!confirm(`Parana Auto Discount ${oldRows.length} row eke Discount eka 0 karanna da? Manual Discount ain wenne naa.`)) return;
-    try {
-      setIsClearingDiscount(true); setClearMsg("");
-      let done = 0;
-      for (const item of oldRows) {
-        const bid = String(item._branchId || getRecordBranchId(item) || "");
-        const res = await fetch("/api/expences/sales-incomes", {
-          method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: item.id, branch_id: bid, bill_number: item.bill_number || null, name: item.name, date: String(item.date || "").slice(0, 10), unit_price: numeric(item.unit_price), quantity: numeric(item.quantity), amount: numeric(item.amount), discount: 0, paid: numeric(item.paid), credit: numeric(item.credit) }),
-        });
-        const j = await res.json().catch(() => ({}));
-        if (res.ok && j.success) done++;
-      }
-      setClearMsg(`${done} row eke parana Discount ayin kala ✅ Dan okkoma 0.00`);
-      setTimeout(() => setClearMsg(""), 4000);
-      await fetchAll();
-    } catch { setClearMsg("Clear karanna bari una"); } finally { setIsClearingDiscount(false); }
-  };
+  const getCreditAmountForItemInternal = (item: any) => numeric(item.credit ?? 0);
 
   const getCreditByBill = (item: any) => {
     const billNo = String(item.bill_number || item.billNumber || "").trim().toLowerCase();
@@ -378,6 +344,42 @@ export default function DaySummaryPage() {
   const matchedCreditTotal = useMemo(() => filteredDetailedIncomes.reduce((t, r: any) => t + numeric(r.credit ?? 0), 0), [filteredDetailedIncomes]);
   const totalCredit = useMemo(() => matchedCreditTotal + orphanCreditTotal, [matchedCreditTotal, orphanCreditTotal]);
 
+  const creditByDateBranch = useMemo(() => {
+    const map = new Map<string, number>();
+    filteredDetailedIncomes.forEach((item: any) => {
+      const d = String(item.date || "").slice(0, 10);
+      const bid = String(item._branchId || getRecordBranchId(item) || "");
+      if (!d || !bid) return;
+      const key = `${d}|${bid}`;
+      map.set(key, (map.get(key) || 0) + numeric(item.credit ?? 0));
+    });
+    return map;
+  }, [filteredDetailedIncomes]);
+
+  const paidByDateBranch = useMemo(() => {
+    const map = new Map<string, number>();
+    filteredDetailedIncomes.forEach((item: any) => {
+      const d = String(item.date || "").slice(0, 10);
+      const bid = String(item._branchId || getRecordBranchId(item) || "");
+      if (!d || !bid) return;
+      const key = `${d}|${bid}`;
+      map.set(key, (map.get(key) || 0) + numeric(item.paid ?? 0));
+    });
+    return map;
+  }, [filteredDetailedIncomes]);
+
+  const countByDateBranch = useMemo(() => {
+    const map = new Map<string, number>();
+    filteredDetailedIncomes.forEach((item: any) => {
+      const d = String(item.date || "").slice(0, 10);
+      const bid = String(item._branchId || getRecordBranchId(item) || "");
+      if (!d || !bid) return;
+      const key = `${d}|${bid}`;
+      map.set(key, (map.get(key) || 0) + 1);
+    });
+    return map;
+  }, [filteredDetailedIncomes]);
+
   const creditCountByDateBranch = useMemo(() => {
     const map = new Map<string, number>();
     creditorRows.forEach((r: any) => {
@@ -389,6 +391,18 @@ export default function DaySummaryPage() {
     });
     return map;
   }, [creditorRows]);
+
+  const discountByDateBranch = useMemo(() => {
+    const map = new Map<string, number>();
+    filteredDetailedIncomes.forEach((item: any) => {
+      const d = String(item.date || "").slice(0, 10);
+      const bid = String(item._branchId || getRecordBranchId(item) || "");
+      if (!d || !bid) return;
+      const key = `${d}|${bid}`;
+      map.set(key, (map.get(key) || 0) + getDiscountForItem(item));
+    });
+    return map;
+  }, [filteredDetailedIncomes]);
 
   const dayRows = useMemo(() => {
     const map = new Map<string, any>();
@@ -467,10 +481,8 @@ export default function DaySummaryPage() {
             </h1>
             <p className="mt-1 text-slate-400">Total Income = Total Paid + Total Credit • Net Balance = Total Income - Total Expenses • Discount = Manual Only (Default 0.00)</p>
             {allDates.length > 0 && <p className="mt-2 text-[11px] text-slate-300">DB eke data thiyena dates: {allDates.map(d => <button key={d} onClick={() => setDate(d)} className="mx-1 px-2 py-1 bg-slate-800 rounded-lg text-white font-bold hover:bg-emerald-600">{d}</button>)}</p>}
-            {clearMsg && <p className="mt-2 text-[11px] text-emerald-400 font-bold">{clearMsg}</p>}
           </div>
-          <div className="flex gap-2 flex-wrap">
-            <button onClick={handleClearOldDiscounts} disabled={isClearingDiscount} className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 font-bold text-white hover:bg-red-500 disabled:opacity-50"><Trash2 size={14} /> {isClearingDiscount ? "Clearing..." : "Clear Old Discounts - 0 Karanna"}</button>
+          <div className="flex gap-2">
             <button onClick={fetchAll} className="rounded-xl bg-amber-500 px-4 py-2.5 font-bold text-black hover:bg-amber-400">Refresh</button>
             <button onClick={exportCSV} className="flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 font-bold text-black hover:bg-slate-200"><Download size={14} /> Export CSV</button>
           </div>
