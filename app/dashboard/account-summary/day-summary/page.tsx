@@ -48,7 +48,6 @@ const getAmountForItem = (item: any) => numeric(item.amount ?? 0);
 const getCreditAmountForItem = (item: any) => numeric(item.credit ?? 0);
 const getPaidForItem = (item: any) => numeric(item.paid ?? 0);
 
-
 const getDiscountForItem = (item: any) => {
   return Math.max(0, numeric(item.discount ?? 0));
 };
@@ -259,6 +258,7 @@ export default function DaySummaryPage() {
     return Array.from(seenBill.values());
   }, [filteredCredits]);
 
+  
   const filteredDetailedIncomes = useMemo(() => {
     return detailedIncomes.filter((item: any) => {
       if (date !== "all" && String(item.date || "").slice(0, 10) !== date) return false;
@@ -271,8 +271,7 @@ export default function DaySummaryPage() {
     }).map((item: any) => {
       const effectiveCredit = getEffectiveCreditForItem(item);
       const dbPaid = numeric(item.paid ?? 0);
-      const dbCredit = numeric(item.credit ?? 0);
-      return { ...item, credit: effectiveCredit, paid: dbPaid, discount: item.discount, _origPaid: dbPaid, _origCredit: dbCredit };
+      return { ...item, credit: effectiveCredit, paid: dbPaid, discount: item.discount };
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [detailedIncomes, date, branchFilter, search, credits, getEffectiveCreditForItem]);
 
