@@ -50,15 +50,7 @@ const getPaidForItem = (item: any) => numeric(item.paid ?? 0);
 
 
 const getDiscountForItem = (item: any) => {
-  const amt = getAmountForItem(item);
-  const paid = numeric(item._origPaid ?? item.paid ?? 0);
-  const credit = numeric(item._origCredit ?? item.credit ?? 0);
-  const dbDiscount = numeric(item.discount ?? 0);
-  if (dbDiscount === 0) return 0;
-  const autoDaySummary = Math.max(0, amt - paid - credit);
-  const autoSales = Math.max(0, amt - paid);
-  if (dbDiscount === autoDaySummary || dbDiscount === autoSales) return 0;
-  return Math.max(0, dbDiscount);
+  return Math.max(0, numeric(item.discount ?? 0));
 };
 const calcAmount = getAmountForItem;
 const calcDiscount = getDiscountForItem;
@@ -280,7 +272,6 @@ export default function DaySummaryPage() {
       const effectiveCredit = getEffectiveCreditForItem(item);
       const dbPaid = numeric(item.paid ?? 0);
       const dbCredit = numeric(item.credit ?? 0);
-      // ❌ Kalin thibba tika ayin kala - Paid eka Amount - Credit kiyala hadanne naa
       return { ...item, credit: effectiveCredit, paid: dbPaid, discount: item.discount, _origPaid: dbPaid, _origCredit: dbCredit };
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [detailedIncomes, date, branchFilter, search, credits, getEffectiveCreditForItem]);
