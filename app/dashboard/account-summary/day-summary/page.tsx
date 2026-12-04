@@ -49,7 +49,15 @@ const getCreditAmountForItem = (item: any) => numeric(item.credit ?? 0);
 const getPaidForItem = (item: any) => numeric(item.paid ?? 0);
 
 const getDiscountForItem = (item: any) => {
-  return Math.max(0, numeric(item.discount ?? 0));
+  const amt = getAmountForItem(item);
+  const paid = getPaidForItem(item);
+  const credit = getCreditAmountForItem(item);
+  const dbDiscount = numeric(item.discount ?? 0);
+  if (dbDiscount === 0) return 0;
+  const auto1 = Math.max(0, amt - paid - credit);
+  const auto2 = Math.max(0, amt - paid);
+  if (dbDiscount === auto1 || dbDiscount === auto2) return 0;
+  return Math.max(0, dbDiscount);
 };
 const calcAmount = getAmountForItem;
 const calcDiscount = getDiscountForItem;
@@ -258,7 +266,6 @@ export default function DaySummaryPage() {
     return Array.from(seenBill.values());
   }, [filteredCredits]);
 
-  
   const filteredDetailedIncomes = useMemo(() => {
     return detailedIncomes.filter((item: any) => {
       if (date !== "all" && String(item.date || "").slice(0, 10) !== date) return false;
@@ -625,7 +632,7 @@ export default function DaySummaryPage() {
                   <table className="w-full text-left min-w-[820px]">
                     <thead><tr className="border-b border-white/[0.06] text-[10px] uppercase text-slate-500"><th className="py-3">Creditor (Customer)</th><th className="py-3">Branch</th><th className="py-3">Bill No</th><th className="py-3">Date</th><th className="py-3">Product</th><th className="py-3">Promise Date</th><th className="py-3">Credit Amount</th><th className="py-3 text-right">Total</th></tr></thead>
                     <tbody>{creditorRows.map(r => (<tr key={r.id} className="border-b border-white/[0.04]"><td className="py-3"><p className="font-bold flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center font-black">{String(r.customer_name || "?").charAt(0).toUpperCase()}</span>{r.customer_name}</p><p className="text-[10px] text-slate-400 flex items-center gap-1 mt-1"><Phone size={10} /> {r.contact_number || "-"} • <Car size={10} /> {r.vehicle_number || "-"}</p></td><td className="py-3 font-bold">{getBranchName(r)}</td><td className="py-3 font-bold">{r.bill_number || "-"}</td><td className="py-3 text-slate-400">{getCreditDateStr(r) || "-"}</td><td className="py-3">{r.product_name || "-"}</td><td className="py-3">{String(r.promise_date || "").slice(0, 10) || "-"}</td><td className="py-3 text-right font-black text-amber-400">{fmt(numeric(r.credit_amount))}</td><td className="py-3 text-right">{fmt(numeric(r.total_amount))}</td></tr>))}</tbody>
-                    <tfoot><tr className="font-black"><td colSpan={6} className="py-3 text-right">Total Creditors List ({creditorRows.length}) - Date Wise</td><td className="py-3 text-right text-amber-400">{fmt(totalCreditFromCreditors)}</td><td /></tr></tfoot>
+                    <tfoot><tr className="font-black"><td colSpan={6} className="py-3 text-right">Total Creditors List ({creditorRows.length}) - Date Wise</td><td className="py-3 text-right text-amber-400">{fmt(totalCreditFromCreditors)}</td><td/></tr></tfoot>
                   </table>
                 </div>
               ))}
