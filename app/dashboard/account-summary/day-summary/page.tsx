@@ -48,10 +48,11 @@ const getAmountForItem = (item: any) => numeric(item.amount ?? 0);
 const getCreditAmountForItem = (item: any) => numeric(item.credit ?? 0);
 const getPaidForItem = (item: any) => numeric(item.paid ?? 0);
 
+
 const getDiscountForItem = (item: any) => {
   const amt = getAmountForItem(item);
-  const paid = getPaidForItem(item);
-  const credit = getCreditAmountForItem(item);
+  const paid = numeric(item._origPaid ?? item.paid ?? 0);
+  const credit = numeric(item._origCredit ?? item.credit ?? 0);
   const dbDiscount = numeric(item.discount ?? 0);
   if (dbDiscount === 0) return 0;
   const autoDaySummary = Math.max(0, amt - paid - credit);
@@ -106,7 +107,6 @@ export default function DaySummaryPage() {
       const normalizedSummary = summaryData.map((r: any) => {
         const paid = numeric(r.totalPaid ?? r.total_paid ?? r.paid ?? r.paid_amount ?? 0);
         const credit = numeric(r.totalCredit ?? r.total_credit ?? r.credit ?? 0);
-        
         const rawDiscount = numeric(r.totalDiscount ?? r.total_discount ?? r.discount ?? 0);
         const bid = String(r._forcedBranchId || getRecordBranchId(r) || r.branchId || r.branch_id || "");
         return { branchId: bid, branchName: getName(bid, r.branchName || r.branch_name), date: String(r.date || "").slice(0, 10), paid, credit, income: paid + credit, amount: paid + credit, discount: rawDiscount, count: numeric(r.entriesCount ?? r.entries_count ?? 0) };
@@ -278,14 +278,10 @@ export default function DaySummaryPage() {
       return true;
     }).map((item: any) => {
       const effectiveCredit = getEffectiveCreditForItem(item);
-      const amount = numeric(item.amount ?? 0);
+      const dbPaid = numeric(item.paid ?? 0);
       const dbCredit = numeric(item.credit ?? 0);
-      let effectivePaid = numeric(item.paid ?? 0);
-      if (effectiveCredit !== dbCredit && amount > 0) {
-        effectivePaid = Math.max(0, amount - effectiveCredit);
-      }
-
-      return { ...item, credit: effectiveCredit, paid: effectivePaid, discount: item.discount };
+      // ❌ Kalin thibba tika ayin kala - Paid eka Amount - Credit kiyala hadanne naa
+      return { ...item, credit: effectiveCredit, paid: dbPaid, discount: item.discount, _origPaid: dbPaid, _origCredit: dbCredit };
     }).sort((a: any, b: any) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [detailedIncomes, date, branchFilter, search, credits, getEffectiveCreditForItem]);
 
