@@ -44,14 +44,23 @@ const getExpDate = (r: any) => String(
 
 const getRecordBranchId = (r: any) => String(r.branchId ?? r.branch_id ?? r.branch ?? r.branchID ?? "");
 
-const getAmountForItem = (item: any) => numeric(item.amount ?? 0);
+
+const getAmountForItem = (item: any) => {
+  const up = numeric(item.unit_price ?? 0);
+  const qty = numeric(item.quantity ?? 0);
+  if (up > 0 && qty > 0) return up * qty;
+  return numeric(item.amount ?? 0);
+};
 const getCreditAmountForItem = (item: any) => numeric(item.credit ?? 0);
 const getPaidForItem = (item: any) => numeric(item.paid ?? 0);
 
-// ✅ FIXED - Filter ayin kara. DB eke Manual Discount eka ma pennanawa.
-// 4289: Amount 7125 - Paid 0 - Credit 7000 = 125, DB 125 = Manual 125 -> dan 125 pennanawa
 const getDiscountForItem = (item: any) => {
-  return Math.max(0, numeric(item.discount ?? 0));
+  const amt = getAmountForItem(item);
+  const paid = getPaidForItem(item);
+  const dbDiscount = numeric(item.discount ?? 0);
+  const autoDiscount = Math.max(0, amt - paid);
+  if (dbDiscount === autoDiscount) return 0;
+  return Math.max(0, dbDiscount);
 };
 const calcAmount = getAmountForItem;
 const calcDiscount = getDiscountForItem;
