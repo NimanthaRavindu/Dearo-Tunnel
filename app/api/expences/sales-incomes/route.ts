@@ -46,8 +46,6 @@ async function checkPaidColumn(): Promise<boolean> {
   return hasPaidColumn ?? false;
 }
 
-// ✅ Discount eka DB eke thiyena eka ganna epa - aaye hadanawa
-// Amount = Unit x Qty, Discount = Amount - Paid - Credit
 function normalizeRow(r: any) {
   const unit_price = Number(r.unit_price || 0);
   const quantity = Number(r.quantity || 0);
@@ -60,7 +58,6 @@ function normalizeRow(r: any) {
   return { amount, discount, paid: safePaid, credit: safeCredit };
 }
 
-// ✅ Validation + Discount calculation - POST / PUT dekema
 function validateAndCompute(body: SalesIncomeRequestBody) {
   const unit_price = Number(body.unit_price ?? 0);
   const quantity = Number(body.quantity ?? 0);
@@ -68,18 +65,46 @@ function validateAndCompute(body: SalesIncomeRequestBody) {
   if (!Number.isFinite(amount) || amount === 0) amount = unit_price * quantity;
   const paid = Number(body.paid ?? 0);
   const credit = Number(body.credit ?? 0);
-
   if (!Number.isFinite(unit_price) || unit_price < 0) return { error: "Unit price must be valid." };
   if (!Number.isFinite(quantity) || quantity <= 0) return { error: "Quantity must be > 0." };
   if (!Number.isFinite(amount) || amount < 0) return { error: "Amount must be valid." };
   if (!Number.isFinite(paid) || paid < 0) return { error: "Paid must be valid." };
   if (paid > amount) return { error: "Paid cannot be greater than Amount." };
   if (!Number.isFinite(credit) || credit < 0) return { error: "Credit must be valid." };
-  // ✅ Paid + Credit > Amount wenna ba - id 178, 196 wuna waradda
   if (paid + credit > amount) return { error: `Paid (${paid}) + Credit (${credit}) = ${paid + credit} cannot be greater than Amount (${amount}).` };
-  // ✅ Discount eka user gen ganna epa - API eke ma hadanawa
   const discount = Math.max(0, amount - paid - credit);
   return { unit_price, quantity, amount, paid, credit, discount };
+}
+
+function getEffectiveCreditForRow(income: any, credits: any[], amount: number) {
+  const billNo = String(income.bill_number || "").trim().toLowerCase();
+  const itemDate = String(income.date || "").slice(0, 10);
+  const manual = Number(income.credit || 0);
+  if (!billNo || billNo === "-" || billNo === "null") return manual;
+  const allByBill = credits.filter((c) => String(c.bill_number || "").trim().toLowerCase() === billNo);
+  if (allByBill.length === 0) return manual;
+  if (itemDate) {
+    const byBillDateUnder = allByBill.find((c) => {
+      const cDate = String(c.created_date || "").slice(0, 10);
+      return cDate === itemDate && Number(c.credit_amount || 0) > 0 && Number(c.credit_amount || 0) <= amount;
+    });
+    if (byBillDateUnder) return Number(byBillDateUnder.credit_amount || 0);
+  }
+  const underAmount = allByBill
+    .filter((c) => Number(c.credit_amount || 0) > 0 && Number(c.credit_amount || 0) <= amount)
+    .sort((a: any, b: any) => Number(b.credit_amount || 0) - Number(a.credit_amount || 0));
+  if (underAmount.length > 0) return Number(underAmount[0].credit_amount || 0);
+  const byId = credits.find((c) => c.sales_income_id && String(c.sales_income_id) === String(income.id));
+  if (byId && Number(byId.credit_amount || 0) > 0 && Number(byId.credit_amount || 0) <= amount) return Number(byId.credit_amount || 0);
+  if (itemDate) {
+    const byBillDate = allByBill.find((c) => {
+      const cDate = String(c.created_date || "").slice(0, 10);
+      return cDate === itemDate && Number(c.credit_amount || 0) > 0;
+    });
+    if (byBillDate) return Number(byBillDate.credit_amount || 0);
+  }
+  if (allByBill.length === 1) return Number(allByBill[0].credit_amount || 0);
+  return manual;
 }
 
 export async function GET(request: Request) {
@@ -112,15 +137,25 @@ export async function GET(request: Request) {
         if (where.length) q += ` WHERE ${where.join(" AND ")}`;
         q += ` ORDER BY s.date DESC, s.id DESC`;
         const [rows]: any = await db.query(q, params);
+        let credits: any[] = [];
+        try {
+          const cWhere: string[] = [];
+          const cParams: any[] = [];
+          if (branchId) { cWhere.push("branch_id =?"); cParams.push(branchId); }
+          if (filterDate) { cWhere.push("DATE(created_date) =?"); cParams.push(filterDate); }
+          let cq = `SELECT id, bill_number, credit_amount, created_date, sales_income_id FROM sales_credits`;
+          if (cWhere.length) cq += ` WHERE ${cWhere.join(" AND ")}`;
+          const [cRows]: any = await db.query(cq, cParams);
+          credits = cRows || [];
+        } catch { credits = []; }
         let grandTotal = 0; let grandCredit = 0; let grandDiscount = 0; let grandPaid = 0;
         const data = rows.map((r: any) => {
-          const { amount, discount, paid, credit } = normalizeRow(r);
-          // ✅ grandTotal = Paid + Credit - Amount eken newei
+          const { amount, paid } = normalizeRow(r);
+          const credit = getEffectiveCreditForRow(r, credits, amount);
+          const discount = Math.max(0, amount - paid - credit);
           grandTotal += paid + credit; grandCredit += credit; grandDiscount += discount; grandPaid += paid;
           return {
-            id: String(r.id),
-            bill_number: r.bill_number ?? null,
-            billNumber: r.bill_number ?? null,
+            id: String(r.id), bill_number: r.bill_number ?? null, billNumber: r.bill_number ?? null,
             name: r.name || "", amount, credit, paid, discount, balance: credit,
             unit_price: Number(r.unit_price || 0), quantity: Number(r.quantity || 0),
             date: formatDate(r.date), branch_id: String(r.branch_id),
@@ -130,32 +165,77 @@ export async function GET(request: Request) {
         });
         return NextResponse.json({ success: true, grandTotal, grandCredit, grandDiscount, grandPaid, data }, { status: 200 });
       }
+
       const where: string[] = [];
       const params: any[] = [];
       if (branchId) { where.push("s.branch_id =?"); params.push(branchId); }
       if (filterDate) { where.push("DATE(s.date) =?"); params.push(filterDate); }
       if (filterName) { where.push("s.name LIKE ?"); params.push(`%${filterName}%`); }
-      const paidSum = hasPaid ? "SUM(s.paid) as total_paid," : "SUM(s.credit) as total_paid,";
-      let summaryQuery = `SELECT s.branch_id, COALESCE(b.branch_name, CONCAT('Branch #', s.branch_id)) as branch_name, DATE(s.date) as date, SUM(s.amount) as total_amount, SUM(s.credit) as total_credit, ${paidSum} SUM(s.discount) as total_discount, COUNT(s.id) as entries_count, MAX(s.date) as last_date FROM sales_incomes s LEFT JOIN branch b ON s.branch_id = b.id`;
-      if (where.length) summaryQuery += ` WHERE ${where.join(" AND ")}`;
-      summaryQuery += ` GROUP BY s.branch_id, b.branch_name, DATE(s.date) ORDER BY DATE(s.date) DESC, total_amount DESC`;
-      const [rows]: any = await db.query(summaryQuery, params);
+
+      let incomeQuery = `SELECT s.id, s.branch_id, COALESCE(b.branch_name, CONCAT('Branch #', s.branch_id)) as branch_name, s.bill_number, s.amount, s.credit, ${paidSelect} s.discount, s.unit_price, s.quantity, s.date FROM sales_incomes s LEFT JOIN branch b ON s.branch_id = b.id`;
+      if (where.length) incomeQuery += ` WHERE ${where.join(" AND ")}`;
+      incomeQuery += ` ORDER BY DATE(s.date) DESC, s.id DESC`;
+      const [incomeRows]: any = await db.query(incomeQuery, params);
+
+      let credits: any[] = [];
+      try {
+        const cWhere: string[] = [];
+        const cParams: any[] = [];
+        if (branchId) { cWhere.push("branch_id =?"); cParams.push(branchId); }
+        if (filterDate) { cWhere.push("DATE(created_date) =?"); cParams.push(filterDate); }
+        let cq = `SELECT id, bill_number, credit_amount, created_date, sales_income_id, branch_id FROM sales_credits`;
+        if (cWhere.length) cq += ` WHERE ${cWhere.join(" AND ")}`;
+        const [cRows]: any = await db.query(cq, cParams);
+        credits = cRows || [];
+      } catch { credits = []; }
+
+      const groups = new Map<string, any>();
+      const usedCreditIds = new Set<string>();
+      for (const r of incomeRows) {
+        const { amount, paid } = normalizeRow(r);
+        const credit = getEffectiveCreditForRow(r, credits, amount);
+        const matched = credits.find((c: any) => {
+          if (Number(c.credit_amount || 0) !== credit) return false;
+          if (String(c.bill_number || "").trim().toLowerCase() !== String(r.bill_number || "").trim().toLowerCase()) return false;
+          if (filterDate && String(c.created_date || "").slice(0, 10) !== String(r.date || "").slice(0, 10)) return false;
+          return true;
+        });
+        if (matched) usedCreditIds.add(String(matched.id));
+        const dateKey = formatDate(r.date);
+        const key = `${r.branch_id}|${dateKey}`;
+        if (!groups.has(key)) {
+          groups.set(key, { branch_id: String(r.branch_id), branch_name: r.branch_name, date: dateKey, last_date: r.date, totalPaid: 0, totalCredit: 0, totalAmountRaw: 0, entriesCount: 0 });
+        }
+        const g = groups.get(key);
+        g.totalPaid += paid; g.totalCredit += credit; g.totalAmountRaw += amount; g.entriesCount += 1;
+      }
+      for (const c of credits) {
+        if (usedCreditIds.has(String(c.id))) continue;
+        if (Number(c.credit_amount || 0) <= 0) continue;
+        const cDate = formatDate(c.created_date);
+        const cBranch = String(c.branch_id || branchId || "");
+        if (!cBranch) continue;
+        const key = `${cBranch}|${cDate}`;
+        if (!groups.has(key)) {
+          const bName = incomeRows.find((r: any) => String(r.branch_id) === cBranch)?.branch_name || `Branch #${cBranch}`;
+          groups.set(key, { branch_id: cBranch, branch_name: bName, date: cDate, last_date: c.created_date, totalPaid: 0, totalCredit: 0, totalAmountRaw: 0, entriesCount: 0 });
+        }
+        groups.get(key).totalCredit += Number(c.credit_amount || 0);
+      }
+
       let grandTotal = 0; let grandCredit = 0; let grandDiscount = 0; let grandPaid = 0;
-      const data = rows.map((row: any) => {
-        const totalAmountRaw = Number(row.total_amount || 0);
-        const totalPaid = Number(row.total_paid || 0);
-        const totalCredit = Number(row.total_credit || 0);
-        // ✅ Summary eke Total Amount = Paid + Credit
-        const totalAmount = totalPaid + totalCredit;
-        const totalDiscount = Math.max(0, totalAmountRaw - totalPaid - totalCredit);
-        grandTotal += totalAmount; grandCredit += totalCredit; grandDiscount += totalDiscount; grandPaid += totalPaid;
+      const data = Array.from(groups.values()).sort((a, b) => b.date.localeCompare(a.date)).map((g: any) => {
+        const totalAmount = g.totalPaid + g.totalCredit;
+        const totalDiscount = Math.max(0, g.totalAmountRaw - g.totalPaid - g.totalCredit);
+        grandTotal += totalAmount; grandCredit += g.totalCredit; grandDiscount += totalDiscount; grandPaid += g.totalPaid;
         return {
-          branchId: String(row.branch_id), branchName: row.branch_name, branch_name: row.branch_name,
+          branchId: g.branch_id, branchName: g.branch_name, branch_name: g.branch_name,
           amount: totalAmount, totalAmount, total_amount: totalAmount,
-          totalCredit, total_credit: totalCredit, totalPaid, total_paid: totalPaid,
+          totalCredit: g.totalCredit, total_credit: g.totalCredit,
+          totalPaid: g.totalPaid, total_paid: g.totalPaid,
           totalDiscount, total_discount: totalDiscount,
-          entriesCount: Number(row.entries_count || 0), entries_count: Number(row.entries_count || 0),
-          last_date: formatDate(row.last_date), date: formatDate(row.date || row.last_date),
+          entriesCount: g.entriesCount, entries_count: g.entriesCount,
+          last_date: formatDate(g.last_date), date: formatDate(g.date),
         };
       });
       return NextResponse.json({ success: true, grandTotal, grandCredit, grandDiscount, grandPaid, data }, { status: 200 });
@@ -194,11 +274,9 @@ export async function POST(request: Request) {
     const branchId = body.branch_id !== undefined && body.branch_id !== null ? String(body.branch_id) : extractBranchId(request);
     if (!branchId || !name || !date) return NextResponse.json({ success: false, error: "Missing required fields: branch_id, name, date." }, { status: 400 });
     if (!isValidDate(date)) return NextResponse.json({ success: false, error: "Invalid date format. Use YYYY-MM-DD." }, { status: 400 });
-
     const computed = validateAndCompute(body);
     if ("error" in computed) return NextResponse.json({ success: false, error: computed.error }, { status: 400 });
     const { unit_price, quantity, amount, paid, credit, discount } = computed as any;
-
     const hasPaid = await checkPaidColumn();
     let insertQuery: string; let insertParams: any[];
     if (hasPaid) {
@@ -227,11 +305,9 @@ export async function PUT(request: Request) {
     if (!id) return NextResponse.json({ success: false, error: "ID is required for update." }, { status: 400 });
     if (!name || !date) return NextResponse.json({ success: false, error: "Missing required fields: name, date." }, { status: 400 });
     if (!isValidDate(date)) return NextResponse.json({ success: false, error: "Invalid date format. Use YYYY-MM-DD." }, { status: 400 });
-
     const computed = validateAndCompute(body);
     if ("error" in computed) return NextResponse.json({ success: false, error: computed.error }, { status: 400 });
     const { unit_price, quantity, amount, paid, credit, discount } = computed as any;
-
     const hasPaid = await checkPaidColumn();
     let updateQuery: string; let updateParams: any[];
     if (hasPaid) {

@@ -120,16 +120,14 @@ function TotalIncomesContent() {
             <div className="relative flex items-center">
               <MapPin size={12} className="absolute left-2.5 text-cyan-400 pointer-events-none" />
               <select value={selectedBranchId||""} onChange={(e)=>updateBranchFilter(e.target.value)} className="bg-slate-950/60 border border-cyan-900/40 rounded-lg pl-7 pr-7 py-1.5 text-[11px] text-cyan-300 outline-none focus:border-cyan-500/50 cursor-pointer min-w-[190px]">
-                <option value="">All Branches ({allBranches.length})</option>
+                <option value="">All Branches</option>
                 {allBranches.map((b:any)=><option key={b.id} value={String(b.id)}>{b.branch_name} ({b.branch_code})</option>)}
               </select>
             </div>
-
             <div className="relative flex items-center">
               <Search size={10} className="absolute left-2.5 text-slate-500 pointer-events-none" />
               <input value={localSearch} onChange={(e)=>setLocalSearch(e.target.value)} placeholder="Search branch..." className="bg-slate-950/60 border border-slate-800 rounded-lg pl-7 pr-3 py-1.5 text-[11px] outline-none w-[140px]" />
             </div>
-
             {selectedBranchId && <div className="flex items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-950/40 px-3 py-1.5 text-[11px] text-cyan-400"><Filter size={12} /><span>Branch #{selectedBranchId}</span><button onClick={()=>clearFilter("branch")}><X size={13} /></button></div>}
             {selectedCapitalId && <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/40 px-3 py-1.5 text-[11px] text-amber-400"><Filter size={12} /><span>Capital #{selectedCapitalId}</span><button onClick={()=>clearFilter("capital")}><X size={13} /></button></div>}
             {selectedSalesId && <div className="flex items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-950/40 px-3 py-1.5 text-[11px] text-cyan-400"><Filter size={12} /><span>Sales #{selectedSalesId}</span><button onClick={()=>clearFilter("sales")}><X size={13} /></button></div>}
@@ -152,7 +150,7 @@ function TotalIncomesContent() {
         <div className="space-y-6 rounded-2xl border border-slate-800 bg-[#0d1527]/40 p-6 shadow-2xl sm:p-8">
           <div className="flex flex-col justify-between gap-3 border-b border-slate-800 pb-4 sm:flex-row sm:items-center">
             <div className="flex items-center gap-2.5"><Building2 size={16} className="text-red-400" /><h2 className="text-xs font-extrabold uppercase tracking-widest text-slate-200">Branch-Wise Revenue Breakdown {selectedBranchId? `(Filtered)`:""}</h2></div>
-            <span className="text-[11px] font-semibold text-slate-400">{filteredSummaries.length} Operating Units Active {filterDate?`for ${formatDate(filterDate)}`:""} {selectedBranchId? `- Branch Filtered`:""}</span>
+            <span className="text-[11px] font-semibold text-slate-400">Operating Units Active {filterDate?`for ${formatDate(filterDate)}`:""} {selectedBranchId? `- Branch Filtered`:""}</span>
           </div>
           {isLoading? <div className="flex flex-col items-center justify-center py-24"><Loader2 size={28} className="animate-spin text-red-500" /><p className="text-[11px] text-slate-400 mt-2">Aggregating branch database nodes...</p></div>
           : filteredSummaries.length===0? <div className="flex flex-col items-center justify-center py-24"><Building2 size={28} className="text-slate-600" /><p className="text-[11px] text-slate-400 mt-2">{filterDate||selectedBranchId?`No records ${selectedBranchId? `for branch #${selectedBranchId}`:""} ${filterDate? `on ${filterDate}`:""}.`:"No active branch sales income records detected."}</p>{(filterDate||selectedBranchId) && <div className="flex gap-2 mt-2"><button onClick={clearDateFilter} className="text-[10px] text-red-400">Clear date</button><button onClick={()=>clearFilter("branch")} className="text-[10px] text-cyan-400">Clear branch</button></div>}</div>
@@ -160,20 +158,18 @@ function TotalIncomesContent() {
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#090e1a]/50">
               <table className="w-full border-collapse text-left">
                 <thead><tr className="border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  <th className="px-4 py-3.5">Branch Name</th><th className="px-4 py-3.5">Date</th><th className="px-4 py-3.5 text-center">Logged Entries</th><th className="px-4 py-3.5 text-right">Total Revenue (LKR)</th><th className="px-4 py-3.5 text-right">Total Credit (LKR)</th>
+                  <th className="px-4 py-3.5">Branch Name</th><th className="px-4 py-3.5">Date</th><th className="px-4 py-3.5 text-right">Total Revenue (LKR)</th><th className="px-4 py-3.5 text-right">Total Credit (LKR)</th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-800/50 text-xs">
                   {filteredSummaries.map((item)=>{
                     const branchName = item.branchName||item.branch_name||`Branch #${item.branchId}`||"Unnamed Branch";
                     const totalAmount = Number(item.totalAmount??item.total_amount??0);
                     const totalCredit = Number(item.totalCredit??item.total_credit??0);
-                    const entriesCount = Number(item.entriesCount??item.entries_count??0);
                     const dateValue = item.last_date||item.date||filterDate;
                     return (
                       <tr key={`${item.branchId}-${dateValue}`} onClick={()=>handleBranchClick(item.branchId, dateValue)} className="group cursor-pointer hover:bg-slate-900/70">
                         <td className="px-4 py-3.5 font-semibold text-slate-200"><div className="flex items-center gap-3"><div className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-red-400 group-hover:scale-110"><Building2 size={14} /></div><span className="block text-sm font-bold text-white">{branchName}</span></div></td>
                         <td className="px-4 py-3.5 text-slate-300"><div className="flex items-center gap-2"><Calendar size={12} className="text-slate-500" />{formatDate(dateValue)}</div></td>
-                        <td className="px-4 py-3.5 text-center"><span className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-[10px]">{entriesCount} entries</span></td>
                         <td className="px-4 py-3.5 text-right text-sm font-black text-red-400">LKR {totalAmount.toLocaleString(undefined,{minimumFractionDigits:2})}</td>
                         <td className="px-4 py-3.5 text-right text-sm font-black text-amber-400">LKR {totalCredit.toLocaleString(undefined,{minimumFractionDigits:2})}</td>
                       </tr>
