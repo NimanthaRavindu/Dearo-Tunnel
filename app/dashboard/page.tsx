@@ -26,6 +26,8 @@ function DashboardContent({ searchQuery = "" }: PageProps) {
   const [isTunnelDropdownOpen, setIsTunnelDropdownOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState("");
   const [incomeSummary, setIncomeSummary] = useState<IncomeSummary>({ grandTotal: 0, entriesCount: 0 });
+  // ✅ FIX: Ledger API eken ena branch-wise income totals meke thiyanawa
+  const [branchIncomeMap, setBranchIncomeMap] = useState<Record<string, number>>({});
 
   const fetchDashboardData = useCallback(async () => {
     try {
@@ -44,19 +46,30 @@ function DashboardContent({ searchQuery = "" }: PageProps) {
 
       const incomeParams = new URLSearchParams();
       incomeParams.set("summary", "true");
-      if (selectedSalesId) incomeParams.set("selected_sales_id", selectedSalesId);
-      if (selectedCapitalId) incomeParams.set("selected_capital_id", selectedCapitalId);
-      if (selectedDieselId) incomeParams.set("selected_diesel_id", selectedDieselId);
       if (selectedBranchId) incomeParams.set("branch_id", selectedBranchId);
       if (selectedDate) incomeParams.set("date", selectedDate);
+      // ✅ NOTE: selected_sales_id / capital / diesel pass karanne naa - Ledger API eka ewa danne naa, ewata pass kaloth grandTotal 0 wenawa
 
       const incomeResponse = await fetch(`/api/expences/sales-incomes?${incomeParams.toString()}`, { cache: "no-store" });
       if (incomeResponse.ok) {
         const incomeJson = await incomeResponse.json();
         if (incomeJson.success) {
-          setIncomeSummary({ grandTotal: Number(incomeJson.grandTotal?? dashboardJson?.cards?.totalIncomes?? 0), entriesCount: Array.isArray(incomeJson.data)? incomeJson.data.length : 0 });
+          // ✅ FIX: dashboardJson fallback eka ain kala - Ledger API eke grandTotal eka witharak gannawa (Option 1)
+          setIncomeSummary({ grandTotal: Number(incomeJson.grandTotal ?? 0), entriesCount: Array.isArray(incomeJson.data)? incomeJson.data.length : 0 });
+          // ✅ FIX: Chart ekata branch-wise total - data eka (branch+date groups) branch eken ekathu karanawa
+          const map: Record<string, number> = {};
+          if (Array.isArray(incomeJson.data)) {
+            for (const row of incomeJson.data) {
+              const bid = String(row.branchId ?? row.branch_id ?? "");
+              const amt = Number(row.totalAmount ?? row.total_amount ?? row.amount ?? 0);
+              if (!bid) continue;
+              map[bid] = (map[bid] || 0) + amt;
+            }
+          }
+          setBranchIncomeMap(map);
         } else {
-          setIncomeSummary({ grandTotal: Number(dashboardJson?.cards?.totalIncomes?? 0), entriesCount: 0 });
+          setIncomeSummary({ grandTotal: 0, entriesCount: 0 });
+          setBranchIncomeMap({});
         }
       }
     } catch (err: any) {
@@ -88,6 +101,10 @@ function DashboardContent({ searchQuery = "" }: PageProps) {
     return branches;
   }, [data, searchQuery, localSearch]);
 
+  // ✅ FIX: Remaining Balance = Ledger Total Incomes - Total Expenses (Dashboard eke waradi totalRemaining eka newei)
+  const totalExpenses = Number(data?.cards?.totalExpenses || 0);
+  const totalRemaining = incomeSummary.grandTotal - totalExpenses;
+
   const chartData = useMemo(() => ({
     labels: filteredBranches.map((b: any) => b.branch_code || b.branch_name),
     datasets: [
@@ -98,11 +115,12 @@ function DashboardContent({ searchQuery = "" }: PageProps) {
       },
       {
         label: "Total Incomes (Rs.)",
-        data: filteredBranches.map((b: any) => Number(b.sales_incomes || b.income_total || 0)),
+        // ✅ FIX: Dashboard Summary eke total_incomes newei, Ledger API eke branchIncomeMap eken gannawa
+        data: filteredBranches.map((b: any) => Number(branchIncomeMap[String(b.id)] ?? 0)),
         backgroundColor: "rgba(239, 68, 68, 0.9)", borderColor: "#ef4444", borderWidth: 1, borderRadius: 4, barThickness: 14,
       },
     ],
-  }), [filteredBranches]);
+  }), [filteredBranches, branchIncomeMap]);
 
   const chartOptions = {
     responsive: true, maintainAspectRatio: false, interaction: { mode: "index" as const, intersect: false },
@@ -137,7 +155,7 @@ function DashboardContent({ searchQuery = "" }: PageProps) {
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div onClick={()=>setIsTunnelDropdownOpen(!isTunnelDropdownOpen)} className={`bg-[#0d1527]/60 border rounded-xl p-4 flex items-center justify-between cursor-pointer ${isTunnelDropdownOpen?"border-cyan-500/60 bg-[#0f1b35]/80":"border-slate-800 hover:border-cyan-500/30"}`}><div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">Total Tunnels {isTunnelDropdownOpen?<ChevronUp size={12} className="text-cyan-400"/>:<ChevronDown size={12}/>}</p><p className="text-2xl font-mono font-bold text-white mt-1">{data?.cards?.totalBranches||0}</p></div><div className="p-2 bg-slate-900/80 border border-slate-800 rounded-lg"><Building2 size={18}/></div></div>
           <div onClick={()=>{ const p=new URLSearchParams(searchParams.toString()); router.push(`/dashboard/total-expenses${p.toString()?`?${p.toString()}`:""}`); }} className="bg-[#0d1527]/60 border border-slate-800/60 rounded-xl p-4 flex items-center justify-between cursor-pointer hover:border-blue-500/40"><div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Expenses</p><p className="text-2xl font-mono font-bold text-blue-400 mt-1">LKR {Number(data?.cards?.totalExpenses||0).toLocaleString("en-US")}</p></div><div className="p-2.5 bg-blue-500/10 text-blue-400 rounded-lg"><span className="text-sm font-bold">$</span></div></div>
-          <div onClick={()=>{ const p=new URLSearchParams(searchParams.toString()); router.push(`/dashboard/remaining-balance${p.toString()?`?${p.toString()}`:""}`); }} className="bg-[#0d1527]/60 border border-slate-800/60 rounded-xl p-4 flex items-center justify-between cursor-pointer hover:border-amber-500/40"><div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Remaining Balance</p><p className="text-2xl font-mono font-bold text-amber-500 mt-1">LKR {Number(data?.cards?.totalRemaining||0).toLocaleString("en-US")}</p></div><div className="p-2.5 bg-amber-500/10 text-amber-400 rounded-lg"><TrendingUp size={18}/></div></div>
+          <div onClick={()=>{ const p=new URLSearchParams(searchParams.toString()); router.push(`/dashboard/remaining-balance${p.toString()?`?${p.toString()}`:""}`); }} className="bg-[#0d1527]/60 border border-slate-800/60 rounded-xl p-4 flex items-center justify-between cursor-pointer hover:border-amber-500/40"><div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Remaining Balance</p><p className="text-2xl font-mono font-bold text-amber-500 mt-1">LKR {totalRemaining.toLocaleString("en-US")}</p></div><div className="p-2.5 bg-amber-500/10 text-amber-400 rounded-lg"><TrendingUp size={18}/></div></div>
           <div onClick={()=>{ const p=new URLSearchParams(searchParams.toString()); router.push(`/dashboard/total-incomes${p.toString()?`?${p.toString()}`:""}`); }} className="bg-[#0d1527]/60 border border-slate-800/60 rounded-xl p-4 flex items-center justify-between cursor-pointer hover:border-red-500/40 group"><div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Incomes</p><p className="text-2xl font-mono font-bold text-red-400 mt-1">LKR {incomeSummary.grandTotal.toLocaleString("en-US")}</p></div><div className="p-2.5 bg-red-500/10 text-red-400 rounded-lg group-hover:scale-110 transition-transform"><Sparkles size={18}/></div></div>
         </section>
         {isTunnelDropdownOpen && (
