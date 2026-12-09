@@ -98,7 +98,7 @@ function DashboardContent({ searchQuery = "" }: PageProps) {
       },
       {
         label: "Total Incomes (Rs.)",
-        data: filteredBranches.map((b: any) => Number(b.total_incomes || b.income_total || 0)),
+        data: filteredBranches.map((b: any) => Number(b.sales_incomes || b.income_total || 0)),
         backgroundColor: "rgba(239, 68, 68, 0.9)", borderColor: "#ef4444", borderWidth: 1, borderRadius: 4, barThickness: 14,
       },
     ],
