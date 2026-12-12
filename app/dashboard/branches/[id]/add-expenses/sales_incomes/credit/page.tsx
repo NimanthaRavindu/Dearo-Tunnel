@@ -37,6 +37,8 @@ function CreditPageContent() {
   const creditAmountFromURL = Number(searchParams.get("credit_amount") || 0);
   const unitPrice = Number(searchParams.get("unit_price") || 0);
   const quantity = Number(searchParams.get("quantity") || 0);
+  // ✅ FIX 1: Sales page eken ena MANUAL discount eka URL eken gannawa
+  const discountFromURL = Number(searchParams.get("discount") || 0);
 
   const [records, setRecords] = useState<CreditRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -62,11 +64,10 @@ function CreditPageContent() {
   }, [creditAmountFromURL]);
 
   const creditAmount = Number(form.credit_amount || 0);
-  // ✅ FIX: Total = Paid + Credit - Form eke Credit Amount eka wenas unama Total ekath wenas wenawa
-  // Kalin: totalAmountFromURL eka witharak use kala - Credit wenas kalath Total wenas une na
-  const calcTotal = paidAmount + creditAmount;
-  // ✅ Summary eke penna Total eka - dan hamawelawema Paid + Credit
-  const displayTotal = calcTotal > 0 ? calcTotal : totalAmountFromURL;
+  // ✅ FIX 2: Amount = Unit Price x Qty (URL total) - Paid + Credit newei
+  // Paid + Credit + Discount = Amount wenna one
+  const calcTotal = totalAmountFromURL > 0 ? totalAmountFromURL : unitPrice * quantity;
+  const displayTotal = calcTotal;
 
   const fetchCredits = async () => {
     if (!branchId) return;
@@ -119,11 +120,15 @@ function CreditPageContent() {
       setErrorMsg("Please enter Credit Amount.");
       return;
     }
+    // ✅ FIX 3: Paid + Credit + Discount > Amount nam save karanna epa
+    if (paidAmount + creditAmount + discountFromURL > calcTotal) {
+      setErrorMsg(`Paid (${paidAmount}) + Credit (${creditAmount}) + Discount (${discountFromURL}) = ${paidAmount + creditAmount + discountFromURL} - Amount (${calcTotal}) ta wada wadi wenna ba.`);
+      return;
+    }
     try {
       setIsSaving(true);
       setErrorMsg("");
 
-      // ✅ FIX: total_amount = calcTotal (Paid + Form eke Credit) - URL eke kalin gaanama nemei
       const finalTotal = calcTotal;
 
       const res = await fetch("/api/expences/sales-credits", {
@@ -157,10 +162,11 @@ function CreditPageContent() {
             date: entryDate,
             unit_price: unitPrice,
             quantity: quantity,
-            amount: finalTotal, // ✅ FIX: Sales eketh finalTotal
-            credit: paidAmount,
-            paid: paidAmount,
-            discount: creditAmount, // ✅ Discount = Credit Amount
+            amount: finalTotal,
+            // ✅ FIX 4: Me tika thamai loku fix eka
+            credit: creditAmount,        // Credit ekata Credit eka
+            paid: paidAmount,            // Paid ekata Paid eka
+            discount: discountFromURL,    // Discount ekata MANUAL discount eka - Credit eka newei
           }),
         });
         const saleResult = await saleRes.json();
@@ -171,7 +177,7 @@ function CreditPageContent() {
       }
 
       setForm({ customer_name: "", contact_number: "", promise_date: "", vehicle_number: "", credit_amount: "" });
-      setSuccessMsg(`Saved Both ✅ Credit: ${form.customer_name} - LKR ${creditAmount.toFixed(2)} | Sale: ${productName} - LKR ${finalTotal.toFixed(2)} added to Sales Ledger`);
+      setSuccessMsg(`Saved Both ✅ Credit: ${form.customer_name} - LKR ${creditAmount.toFixed(2)} | Sale: ${productName} - LKR ${finalTotal.toFixed(2)} | Discount: LKR ${discountFromURL.toFixed(2)}`);
       window.setTimeout(() => setSuccessMsg(""), 5000);
       await fetchCredits();
     } catch (err: any) {
@@ -240,11 +246,12 @@ function CreditPageContent() {
             <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3"><p className="text-[10px] text-slate-500 uppercase">Bill No</p><p className="font-bold mt-1">{billNumber || "-"}</p></div>
             <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3"><p className="text-[10px] text-slate-500 uppercase">Product</p><p className="font-bold mt-1">{productName || "-"}</p></div>
             <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3"><p className="text-[10px] text-slate-500 uppercase">Date</p><p className="font-bold mt-1">{entryDate}</p></div>
-            {/* ✅ FIX: Total eka dan Paid + Credit walin - form eka wenas unama meka th wenas wenawa */}
             <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3"><p className="text-[10px] text-slate-500 uppercase">Total Amount</p><p className="font-black text-emerald-400 mt-1">LKR {displayTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
             <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3"><p className="text-[10px] text-slate-500 uppercase">Paid</p><p className="font-black text-slate-200 mt-1">LKR {paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
             <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3"><p className="text-[10px] text-amber-400 uppercase">Credit Amount</p><p className="font-black text-amber-400 mt-1">LKR {creditAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
           </div>
+          {/* ✅ Discount eka summary eke pennanawa - manual agaya */}
+          <p className="text-[10px] text-slate-500 mt-3">Paid: LKR {paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit: LKR {creditAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount (Manual): LKR {discountFromURL.toLocaleString(undefined, { minimumFractionDigits: 2 })} = Total: LKR {displayTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
         </div>
 
         <div className="p-6 rounded-2xl bg-[#0d1527]/60 border border-slate-800">
@@ -272,7 +279,7 @@ function CreditPageContent() {
                 {creditAmountFromURL > 0
                   ? `Sales page eken auto awa: LKR ${creditAmountFromURL.toLocaleString(undefined, { minimumFractionDigits: 2 })} - ona nam wenas karanna puluwan.`
                   : `Sales page eken Credit Amount ekak awe nathnam, meke type karanna.`}
-                {` | Paid: LKR ${paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit: LKR ${creditAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} = Total: LKR ${displayTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+                {` | Paid: LKR ${paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit: LKR ${creditAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount: LKR ${discountFromURL.toLocaleString(undefined, { minimumFractionDigits: 2 })} = Total: LKR ${displayTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
               </p>
             </div>
 
@@ -317,7 +324,6 @@ function CreditPageContent() {
           ) : (
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#090e1a]/50">
               <table className="w-full text-left border-collapse">
-                {/* ✅ FIX: Total / Paid columns add kala - Sales page eka wage */}
                 <thead><tr className="border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                   <th className="py-3 px-4">Bill No</th><th className="py-3 px-4">Customer</th><th className="py-3 px-4">Contact</th><th className="py-3 px-4">Vehicle No</th><th className="py-3 px-4">Created Date</th><th className="py-3 px-4">Promise Date</th><th className="py-3 px-4">Status</th><th className="py-3 px-4 text-right">Credit Amount</th><th className="py-3 px-4 text-right">Total / Paid</th><th className="py-3 px-4 text-center">Action</th>
                 </tr></thead>
