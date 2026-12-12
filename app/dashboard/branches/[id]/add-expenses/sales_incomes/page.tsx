@@ -222,12 +222,7 @@ function SalesIncomesContent() {
   };
 
   const getEffectiveDiscountForItem = (item: SalesIncomeItem) => {
-    const amt = getAmountForItem(item);
-    const paid = getEffectivePaidForItem(item);
-    const dbDiscount = Number(item.discount ?? 0) || 0;
-    const autoDiscount = Math.max(0, amt - paid);
-    if (dbDiscount === autoDiscount) return 0;
-    return Math.max(0, dbDiscount);
+    return Math.max(0, Number(item.discount ?? 0) || 0);
   };
 
   const filteredCredits = useMemo(() => {
