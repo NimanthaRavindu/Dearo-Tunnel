@@ -46,6 +46,7 @@ async function checkPaidColumn(): Promise<boolean> {
   return hasPaidColumn ?? false;
 }
 
+// ✅ FIXED: DB eke thiyena discount eka ehemama gannawa, auto hadanne na
 function normalizeRow(r: any) {
   const unit_price = Number(r.unit_price || 0);
   const quantity = Number(r.quantity || 0);
@@ -54,10 +55,11 @@ function normalizeRow(r: any) {
   const credit = Number(r.credit ?? 0);
   const safeCredit = Math.min(credit, Math.max(0, amount - paid));
   const safePaid = Math.min(paid, amount);
-  const discount = Math.max(0, amount - safePaid - safeCredit);
+  const discount = Math.max(0, Number(r.discount ?? 0) || 0);
   return { amount, discount, paid: safePaid, credit: safeCredit };
 }
 
+// ✅ FIXED: Form eken ena manual discount eka ehemama save karanawa
 function validateAndCompute(body: SalesIncomeRequestBody) {
   const unit_price = Number(body.unit_price ?? 0);
   const quantity = Number(body.quantity ?? 0);
@@ -65,18 +67,19 @@ function validateAndCompute(body: SalesIncomeRequestBody) {
   if (!Number.isFinite(amount) || amount === 0) amount = unit_price * quantity;
   const paid = Number(body.paid ?? 0);
   const credit = Number(body.credit ?? 0);
+  const discount = Math.max(0, Number(body.discount ?? 0) || 0);
   if (!Number.isFinite(unit_price) || unit_price < 0) return { error: "Unit price must be valid." };
   if (!Number.isFinite(quantity) || quantity <= 0) return { error: "Quantity must be > 0." };
   if (!Number.isFinite(amount) || amount < 0) return { error: "Amount must be valid." };
   if (!Number.isFinite(paid) || paid < 0) return { error: "Paid must be valid." };
   if (paid > amount) return { error: "Paid cannot be greater than Amount." };
   if (!Number.isFinite(credit) || credit < 0) return { error: "Credit must be valid." };
-  if (paid + credit > amount) return { error: `Paid (${paid}) + Credit (${credit}) = ${paid + credit} cannot be greater than Amount (${amount}).` };
-  const discount = Math.max(0, amount - paid - credit);
+  if (!Number.isFinite(discount) || discount < 0) return { error: "Discount must be valid." };
+  if (discount > amount) return { error: "Discount cannot be greater than Amount." };
+  if (paid + credit + discount > amount) return { error: `Paid (${paid}) + Credit (${credit}) + Discount (${discount}) = ${paid + credit + discount} cannot be greater than Amount (${amount}).` };
   return { unit_price, quantity, amount, paid, credit, discount };
 }
 
-// ✅ Sales page eke logic eka ma - credit object ekath return karanawa (duplicate ganne nathuwa)
 function getEffectiveCreditObj(income: any, credits: any[], amount: number): any | null {
   const billNo = String(income.bill_number || "").trim().toLowerCase();
   const itemDate = String(income.date || "").slice(0, 10);
@@ -113,7 +116,6 @@ function getEffectiveCreditForRow(income: any, credits: any[], amount: number) {
   return Number(income.credit || 0);
 }
 
-// ✅ Sales page eke creditorRows dedupe eka ma
 function getCreditorRows(allCredits: any[]) {
   const seen = new Map<string, any>();
   [...allCredits].sort((a: any, b: any) => Number(b.credit_amount || 0) - Number(a.credit_amount || 0)).forEach((r: any) => {
@@ -169,9 +171,8 @@ export async function GET(request: Request) {
         } catch { credits = []; }
         let grandTotal = 0; let grandCredit = 0; let grandDiscount = 0; let grandPaid = 0;
         const data = rows.map((r: any) => {
-          const { amount, paid } = normalizeRow(r);
+          const { amount, paid, discount } = normalizeRow(r);
           const credit = getEffectiveCreditForRow(r, credits, amount);
-          const discount = Math.max(0, amount - paid - credit);
           grandTotal += paid + credit; grandCredit += credit; grandDiscount += discount; grandPaid += paid;
           return {
             id: String(r.id), bill_number: r.bill_number ?? null, billNumber: r.bill_number ?? null,
@@ -185,7 +186,6 @@ export async function GET(request: Request) {
         return NextResponse.json({ success: true, grandTotal, grandCredit, grandDiscount, grandPaid, data }, { status: 200 });
       }
 
-      // ✅ MAIN SUMMARY - Option 1: Total = Paid + Credit, Sales page ekata 100% match
       const where: string[] = [];
       const params: any[] = [];
       if (branchId) { where.push("s.branch_id =?"); params.push(branchId); }
@@ -197,7 +197,6 @@ export async function GET(request: Request) {
       incomeQuery += ` ORDER BY DATE(s.date) DESC, s.id DESC`;
       const [incomeRows]: any = await db.query(incomeQuery, params);
 
-      // ✅ Credits okkoma gannawa - filterDate thibboth created_date eken filter karanawa (Sales page eka wage)
       let allCredits: any[] = [];
       try {
         const cWhere: string[] = [];
@@ -211,30 +210,26 @@ export async function GET(request: Request) {
       } catch { allCredits = []; }
 
       const creditorRows = getCreditorRows(allCredits);
-
-      // Group by branch + income date
       const groups = new Map<string, any>();
       const usedCreditIds = new Set<string>();
 
       for (const r of incomeRows) {
-        const { amount, paid } = normalizeRow(r);
+        const { amount, paid, discount } = normalizeRow(r);
         const creditObj = getEffectiveCreditObj(r, allCredits, amount);
         const credit = creditObj ? Number(creditObj.credit_amount || 0) : Number(r.credit || 0);
         if (creditObj) usedCreditIds.add(String(creditObj.id));
         const dateKey = formatDate(r.date);
         const key = `${r.branch_id}|${dateKey}`;
         if (!groups.has(key)) {
-          groups.set(key, { branch_id: String(r.branch_id), branch_name: r.branch_name, date: dateKey, last_date: r.date, totalPaid: 0, totalCredit: 0, totalAmountRaw: 0, entriesCount: 0 });
+          groups.set(key, { branch_id: String(r.branch_id), branch_name: r.branch_name, date: dateKey, last_date: r.date, totalPaid: 0, totalCredit: 0, totalAmountRaw: 0, totalDiscount: 0, entriesCount: 0 });
         }
         const g = groups.get(key);
-        g.totalPaid += paid; g.totalCredit += credit; g.totalAmountRaw += amount; g.entriesCount += 1;
+        g.totalPaid += paid; g.totalCredit += credit; g.totalAmountRaw += amount; g.totalDiscount += discount; g.entriesCount += 1;
       }
 
-      
       for (const c of creditorRows) {
         if (usedCreditIds.has(String(c.id))) continue;
         if (Number(c.credit_amount || 0) <= 0) continue;
-        // me credit eka income ekakata match wenawada? - bill + date check
         const cBill = String(c.bill_number || "").trim().toLowerCase();
         const cDate = formatDate(c.created_date);
         const cBranch = String(c.branch_id || branchId || "");
@@ -245,22 +240,21 @@ export async function GET(request: Request) {
             if (filterDate && formatDate(i.date) !== cDate) return false;
             return true;
           });
-          if (hasIncome) continue; // meka udin match wela thiyenne, aaye ganna epa
+          if (hasIncome) continue;
         }
         if (!cBranch) continue;
-        // Orphan eka credit eke created_date eken group karanawa (Sales page eka wage)
         const key = `${cBranch}|${cDate}`;
         if (!groups.has(key)) {
           const bName = incomeRows.find((r: any) => String(r.branch_id) === cBranch)?.branch_name || `Branch #${cBranch}`;
-          groups.set(key, { branch_id: cBranch, branch_name: bName, date: cDate, last_date: c.created_date, totalPaid: 0, totalCredit: 0, totalAmountRaw: 0, entriesCount: 0 });
+          groups.set(key, { branch_id: cBranch, branch_name: bName, date: cDate, last_date: c.created_date, totalPaid: 0, totalCredit: 0, totalAmountRaw: 0, totalDiscount: 0, entriesCount: 0 });
         }
         groups.get(key).totalCredit += Number(c.credit_amount || 0);
       }
 
       let grandTotal = 0; let grandCredit = 0; let grandDiscount = 0; let grandPaid = 0;
       const data = Array.from(groups.values()).sort((a, b) => b.date.localeCompare(a.date)).map((g: any) => {
-        const totalAmount = g.totalPaid + g.totalCredit; // ✅ Option 1
-        const totalDiscount = Math.max(0, g.totalAmountRaw - g.totalPaid - g.totalCredit);
+        const totalAmount = g.totalPaid + g.totalCredit;
+        const totalDiscount = g.totalDiscount;
         grandTotal += totalAmount; grandCredit += g.totalCredit; grandDiscount += totalDiscount; grandPaid += g.totalPaid;
         return {
           branchId: g.branch_id, branchName: g.branch_name, branch_name: g.branch_name,
