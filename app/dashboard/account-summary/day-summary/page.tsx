@@ -44,7 +44,6 @@ const getExpDate = (r: any) => String(
 
 const getRecordBranchId = (r: any) => String(r.branchId ?? r.branch_id ?? r.branch ?? r.branchID ?? "");
 
-
 const getAmountForItem = (item: any) => {
   const up = numeric(item.unit_price ?? 0);
   const qty = numeric(item.quantity ?? 0);
@@ -65,6 +64,20 @@ const getDiscountForItem = (item: any) => {
 const calcAmount = getAmountForItem;
 const calcDiscount = getDiscountForItem;
 const getSafeCredit = getCreditAmountForItem;
+
+
+function DateInput({ value, onChange, className = "", iconSize = 14 }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" value={value} onChange={onChange}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`pr-9 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
+    </div>
+  );
+}
 
 export default function DaySummaryPage() {
   const [date, setDate] = useState("all");
@@ -468,6 +481,11 @@ export default function DaySummaryPage() {
 
   return (
     <div className="min-h-screen bg-[#060913] p-6 sm:p-10 font-sans text-xs text-slate-100">
+      <style jsx global>{`
+        input[type="date"] { color-scheme: dark !important; position: relative; }
+        input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
+      `}</style>
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
           <div>
@@ -485,12 +503,12 @@ export default function DaySummaryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/[0.06] bg-[#0B1226] p-4">
-          <div className="flex items-center gap-2"><Calendar size={14} className="text-slate-400" />
+          <div className="flex items-center gap-2">
             <select value={date} onChange={e => setDate(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none">
               <option value="all">All Dates</option>
               {allDates.map(d => <option key={d} value={d}>{d}</option>)}
             </select>
-            <input type="date" value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none focus:ring-emerald-500/50" />
+            <DateInput value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-100 ring-1 ring-white/10 focus:outline-none focus:ring-emerald-500/50" />
           </div>
           <div className="flex items-center gap-2"><Building2 size={14} className="text-slate-400" />
             <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none">
