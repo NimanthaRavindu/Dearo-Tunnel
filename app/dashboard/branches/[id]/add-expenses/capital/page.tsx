@@ -14,6 +14,20 @@ interface CapitalExpense {
   description: string;
 }
 
+
+function DateInput({ value, onChange, required = false, className = "", iconSize = 16 }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; required?: boolean; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" value={value} onChange={onChange} required={required}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`pr-10 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-3 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
+    </div>
+  );
+}
+
 export default function CapitalExpensesPage() {
   const params = useParams();
   const router = useRouter();
@@ -99,6 +113,13 @@ export default function CapitalExpensesPage() {
 
   return (
     <div className="min-h-screen bg-[#080d1a] text-slate-100 p-6 md:p-8 relative overflow-hidden font-sans">
+      <style jsx global>{`
+        input[type="date"] { color-scheme: dark !important; position: relative; }
+        input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
+        input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none !important; margin: 0 !important; display: none !important; }
+        input[type="number"] { -moz-appearance: textfield !important; appearance: textfield !important; }
+      `}</style>
       <div className="max-w-7xl mx-auto space-y-8 relative z-10">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800/80 pb-6">
           <div className="flex items-center gap-4">
@@ -116,9 +137,15 @@ export default function CapitalExpensesPage() {
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200 pb-4 border-b border-slate-800/80 mb-5 flex items-center gap-2 font-mono"><Plus size={16} className="text-emerald-400" /> New Capital Entry</h2>
             <form onSubmit={handleAddExpense} className="space-y-4">
               <div><label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block font-mono">Authorized Person Name</label><div className="relative"><User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" /><input type="text" required placeholder="e.g. Nimantha Perera" value={personName} onChange={(e) => setPersonName(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-xl py-2.5 pl-10 pr-3 text-xs text-slate-100 focus:outline-none focus:border-emerald-500/60" /></div></div>
-              <div><label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block font-mono">Date</label><div className="relative"><Calendar size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" /><input type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-xl py-2.5 pl-10 pr-3 text-xs text-slate-100 font-mono" /></div></div>
-              <div><label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block font-mono">Amount (LKR)</label><div className="relative"><Coins size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" /><input type="number" step="0.01" required placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-xl py-2.5 pl-10 pr-3 text-xs text-slate-100 font-mono font-semibold" /></div></div>
-              <div><label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block font-mono">Description</label><div className="relative"><FileText size={16} className="absolute left-3.5 top-3 text-slate-500" /><textarea rows={3} placeholder="Asset details..." value={description} onChange={(e) => setDescription(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-xl py-2.5 pl-10 pr-3 text-xs text-slate-100 resize-none" /></div></div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-100 uppercase tracking-wider mb-1.5 block font-mono">Date</label>
+                <div className="relative">
+                  <Calendar size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-100 z-10 pointer-events-none" />
+                  <DateInput required value={date} onChange={(e) => setDate(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-xl py-2.5 pl-10 text-xs text-slate-100 font-mono focus:outline-none focus:border-emerald-500/60" />
+                </div>
+              </div>
+              <div><label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block font-mono">Amount (LKR)</label><div className="relative"><Coins size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" /><input type="number" step="0.01" required placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-xl py-2.5 pl-10 pr-3 text-xs text-slate-100 font-mono font-semibold focus:outline-none focus:border-emerald-500/60" /></div></div>
+              <div><label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 block font-mono">Description</label><div className="relative"><FileText size={16} className="absolute left-3.5 top-3 text-slate-500" /><textarea rows={3} placeholder="Asset details..." value={description} onChange={(e) => setDescription(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-xl py-2.5 pl-10 pr-3 text-xs text-slate-100 resize-none focus:outline-none focus:border-emerald-500/60" /></div></div>
               <button type="submit" disabled={submitting} className="w-full mt-2 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-lg flex items-center justify-center gap-2 font-mono">{submitting ? <Loader2 className="animate-spin" size={16} /> : "Save Capital Record"}</button>
             </form>
           </div>
@@ -127,8 +154,11 @@ export default function CapitalExpensesPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/80 mb-4">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200 font-mono">Recorded Transactions ({filteredExpenses.length})</h2>
               <div className="flex items-center gap-2 flex-wrap">
-                <div className="relative"><input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="bg-slate-50 border border-slate-800 rounded-lg py-1.5 px-2.5 text-[11px] text-slate-900 font-mono" />{filterDate && <button type="button" onClick={() => setFilterDate("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"><X size={12} /></button>}</div>
-                <div className="relative w-40"><Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" /><input type="text" placeholder="Search..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-lg py-1.5 pl-8 pr-2.5 text-[11px] text-slate-200" /></div>
+                <div className="flex items-center gap-1.5">
+                  <DateInput value={filterDate} onChange={(e) => setFilterDate(e.target.value)} iconSize={14} className="bg-slate-900/90 border border-slate-800 rounded-lg py-1.5 px-2.5 text-[11px] text-slate-100 font-mono focus:outline-none focus:border-emerald-500/60" />
+                  {filterDate && <button type="button" onClick={() => setFilterDate("")} className="p-1.5 bg-slate-900 border border-slate-800 rounded-lg text-slate-400 hover:text-white"><X size={12} /></button>}
+                </div>
+                <div className="relative w-40"><Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" /><input type="text" placeholder="Search..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full bg-slate-900/90 border border-slate-800 rounded-lg py-1.5 pl-8 pr-2.5 text-[11px] text-slate-200 focus:outline-none focus:border-emerald-500/60" /></div>
               </div>
             </div>
 
