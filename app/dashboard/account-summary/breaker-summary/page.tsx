@@ -1,9 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  Calendar, Fuel, Wallet, Receipt, Building2, Scale,
-  Loader2, Search, Download, Users, Banknote, UserRound, ListChecks, Filter, X,
-} from "lucide-react";
+import { Calendar, Fuel, Wallet, Receipt, Building2, Scale,Loader2, Search, Download, Users, Banknote, UserRound, ListChecks, Filter, X,} from "lucide-react";
 
 const fmt = (n: number) => `LKR ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const qtyFmt = (n: number) => `${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cube`;
@@ -18,7 +15,6 @@ const isBrekerSalary = (r: any) => {
 const isBrekerMachine = (r: any) => {
   return isBreker(r.machine) || isBreker(r.machine_name) || isBreker(r.machineName);
 };
-
 
 const getCrusherQty = (r: any) => numeric(r.crusher_load_qty ?? r.crusher_load_quantity ?? r.crusher_qty ?? r.crusher_load ?? 0);
 const getOutsideQty = (r: any) => numeric(r.outside_load_qty ?? r.outside_load_quantity ?? r.outside_qty ?? r.outside_load ?? 0);
@@ -39,6 +35,19 @@ const fetchJSON = async (url: string) => {
     return [];
   } catch { return []; }
 };
+
+function DateInput({ value, onChange, className = "", iconSize = 14 }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" value={value} onChange={onChange}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`pr-9 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
+    </div>
+  );
+}
 
 export default function BreakerSummaryPage() {
   const [date, setDate] = useState("all");
@@ -128,7 +137,6 @@ export default function BreakerSummaryPage() {
 
   const breakerIncomeTotal = useMemo(() => breakerIncomeAll.reduce((t, r) => t + numeric(r.total_payable ?? r.amount), 0), [breakerIncomeAll]);
 
-  // ✅ NEW - Quantity Totals (All Dates + Branch Filter)
   const crusherTotalAll = useMemo(() => breakerIncomeAll.reduce((t, r) => t + getCrusherQty(r), 0), [breakerIncomeAll]);
   const outsideTotalAll = useMemo(() => breakerIncomeAll.reduce((t, r) => t + getOutsideQty(r), 0), [breakerIncomeAll]);
   const totalCubeAll = useMemo(() => breakerIncomeAll.reduce((t, r) => t + getTotalCube(r), 0), [breakerIncomeAll]);
@@ -151,7 +159,6 @@ export default function BreakerSummaryPage() {
   const balanceDateTotal = incomeDateTotal - dieselDateTotal - salaryDateTotal;
   const balanceDatePositive = balanceDateTotal >= 0;
 
-  // ✅ NEW - Date wise Quantity Totals
   const crusherDateTotal = useMemo(() => breakerIncomeDate.reduce((t, r) => t + getCrusherQty(r), 0), [breakerIncomeDate]);
   const outsideDateTotal = useMemo(() => breakerIncomeDate.reduce((t, r) => t + getOutsideQty(r), 0), [breakerIncomeDate]);
   const totalCubeDateTotal = useMemo(() => breakerIncomeDate.reduce((t, r) => t + getTotalCube(r), 0), [breakerIncomeDate]);
@@ -170,7 +177,6 @@ export default function BreakerSummaryPage() {
       row.income += numeric(r.total_payable ?? r.amount);
       row.incomeCount += 1;
       row.branchName = getBranchName(r);
-      // ✅ QUANTITY ADD
       row.crusherQty += getCrusherQty(r);
       row.outsideQty += getOutsideQty(r);
       row.totalCube += getTotalCube(r);
@@ -238,6 +244,11 @@ export default function BreakerSummaryPage() {
 
   return (
     <div className="min-h-screen bg-[#060913] p-6 sm:p-10 font-sans text-xs text-slate-100">
+      <style jsx global>{`
+        input[type="date"] { color-scheme: dark !important; position: relative; }
+        input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
+      `}</style>
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
           <div>
@@ -255,8 +266,7 @@ export default function BreakerSummaryPage() {
 
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/[0.06] bg-[#0B1226] p-4">
           <div className="flex items-center gap-2">
-            <Calendar size={14} className="text-slate-400" />
-            <input type="date" value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none focus:ring-amber-500/50" />
+            <DateInput value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-100 ring-1 ring-white/10 focus:outline-none focus:ring-amber-500/50" />
             <button onClick={() => setDate("all")} className={`rounded-xl px-3 py-2.5 font-bold ring-1 ${date === "all" ? "bg-amber-500 text-black ring-amber-500" : "bg-slate-950 text-slate-300 ring-white/10 hover:bg-slate-800"}`}>All Dates</button>
             {date !== "all" && <button onClick={() => setDate("all")} className="flex items-center gap-1 rounded-xl bg-slate-800 px-2 py-2 font-bold text-white ring-1 ring-white/10"><X size={13} /> Clear</button>}
           </div>
@@ -282,7 +292,6 @@ export default function BreakerSummaryPage() {
                   <p className="flex justify-between text-slate-400"><span>Diesel - Breaker Only (Total)</span><span className="font-bold text-blue-400">- {fmt(dieselTotal)}</span></p>
                   <p className="flex justify-between text-slate-400"><span>Operator Salary (Total)</span><span className="font-bold text-violet-400">- {fmt(salaryTotal)}</span></p>
                 </div>
-                {/* ✅ NEW - Quantity inside Income Card */}
                 <div className="mt-3 border-t border-white/[0.06] pt-3 space-y-1 text-[11px]">
                   <p className="flex justify-between text-slate-400"><span>Crusher Load</span><span className="font-bold text-cyan-300">{qtyFmt(crusherTotalAll)}</span></p>
                   <p className="flex justify-between text-slate-400"><span>Outside Load</span><span className="font-bold text-cyan-300">{qtyFmt(outsideTotalAll)}</span></p>
@@ -307,7 +316,6 @@ export default function BreakerSummaryPage() {
               </div>
             </div>
 
-        
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="rounded-2xl border border-cyan-500/20 bg-cyan-500/[0.05] p-5">
                 <p className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">Crusher Load Quantity • Total</p>
@@ -348,7 +356,6 @@ export default function BreakerSummaryPage() {
                       <th className="py-3 text-right">Income</th>
                       <th className="py-3 text-right">Diesel (Breaker Only)</th>
                       <th className="py-3 text-right">Operator Salary</th>
-                      {/* ✅ NEW - COLUMN 3KA */}
                       <th className="py-3 text-right text-cyan-300">Crusher Load Cube Quantity</th>
                       <th className="py-3 text-right text-cyan-300">Outside Load Cube Quantity</th>
                       <th className="py-3 text-right text-white">Total Cube Quantity</th>
@@ -363,7 +370,6 @@ export default function BreakerSummaryPage() {
                         <td className="py-3 text-right font-black text-emerald-400">{fmt(r.income)}</td>
                         <td className="py-3 text-right font-bold text-blue-400">{fmt(r.diesel)}<p className="text-[10px] font-normal text-slate-500">{r.dieselQty.toLocaleString()} L</p></td>
                         <td className="py-3 text-right font-bold text-violet-400">{fmt(r.salary)}</td>
-                        
                         <td className="py-3 text-right font-medium text-cyan-300">{qtyFmt(r.crusherQty)}</td>
                         <td className="py-3 text-right font-medium text-cyan-300">{qtyFmt(r.outsideQty)}</td>
                         <td className="py-3 text-right font-bold text-white">{qtyFmt(r.totalCube)}</td>
@@ -378,7 +384,6 @@ export default function BreakerSummaryPage() {
                       <td className="py-4 text-right text-emerald-400">{fmt(incomeDateTotal)}</td>
                       <td className="py-4 text-right text-blue-400">{fmt(dieselDateTotal)}</td>
                       <td className="py-4 text-right text-violet-400">{fmt(salaryDateTotal)}</td>
-                      {/* ✅ NEW - FOOTER TOTALS */}
                       <td className="py-4 text-right text-cyan-300">{qtyFmt(crusherDateTotal)}</td>
                       <td className="py-4 text-right text-cyan-300">{qtyFmt(outsideDateTotal)}</td>
                       <td className="py-4 text-right text-white">{qtyFmt(totalCubeDateTotal)}</td>
