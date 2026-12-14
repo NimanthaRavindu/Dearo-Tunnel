@@ -8,10 +8,8 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-// ✅ Loading / Breker select kalama witharai cube fields pennanne
 const CUBE_REASONS = ["Loading Expenses", "Breker Expenses", "Breaker Expenses"];
 
-// ✅ HEMA INPUT FIELD EKAKATA - Arrow na, nikamma type karanna puluwan
 function NoSpinnerInput({
   value,
   onChange,
@@ -34,19 +32,30 @@ function NoSpinnerInput({
       placeholder={placeholder}
       value={value}
       onChange={(e) => {
-        // ✅ Number + . witharak allow - akuru, -, + wage ewa enne na
         const v = e.target.value.replace(/[^0-9.]/g, "");
-        // . 1k witharak
         if (v.split(".").length > 2) return;
         onChange(v);
       }}
       onWheel={(e) => (e.target as HTMLInputElement).blur()}
       onKeyDown={(e) => {
-        // ✅ Up / Down arrow walin value wenas wenna epa
         if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
       }}
       className={`no-spinner ${className}`}
     />
+  );
+}
+
+
+function DateInput({ value, onChange, required = false, className = "", iconSize = 16 }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; required?: boolean; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" value={value} onChange={onChange} required={required}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`no-spinner pr-10 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-3 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
+    </div>
   );
 }
 
@@ -67,15 +76,13 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
     totalPayable: "",
     totalPaid: "",
     balance: "0.00",
-    // ✅ Cube fields - Loading / Breker walata witharai
     crusherLoadQuantity: "",
     outsideLoadQuantity: "",
-    unitCubeQuantity: "", // ✅ Unit Price newei - Unit Cube Quantity
+    unitCubeQuantity: "",
   });
 
   const isCubeExpense = CUBE_REASONS.includes(form.expenseType);
 
-  // ✅ Total Cube Quantity = Crusher + Outside - Auto
   const totalCubeQuantity = useMemo(() => {
     return (parseFloat(form.crusherLoadQuantity) || 0) + (parseFloat(form.outsideLoadQuantity) || 0);
   }, [form.crusherLoadQuantity, form.outsideLoadQuantity]);
@@ -108,7 +115,6 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
     fetchBranchContext();
   }, [branchIdFromUrl]);
 
-  // ✅ Total Payable = Total Cube Quantity × Unit Cube Quantity - Auto
   useEffect(() => {
     if (isCubeExpense) {
       const payable = totalCubeQuantity * (parseFloat(form.unitCubeQuantity) || 0);
@@ -117,7 +123,6 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalCubeQuantity, form.unitCubeQuantity, isCubeExpense]);
 
-  // ✅ Reason maru kalama cube fields clear
   useEffect(() => {
     if (!isCubeExpense) {
       setForm((prev) => ({ ...prev, crusherLoadQuantity: "", outsideLoadQuantity: "", unitCubeQuantity: "" }));
@@ -178,7 +183,6 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen bg-[#090d16] text-slate-200 p-4 md:p-6 lg:p-8 font-sans antialiased">
-      {/* ✅ HEMA INPUT EKE ARROW AIN KARANNA - GLOBAL CSS */}
       <style jsx global>{`
         input.no-spinner::-webkit-outer-spin-button,
         input.no-spinner::-webkit-inner-spin-button {
@@ -200,10 +204,12 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
           -moz-appearance: textfield !important;
           appearance: textfield !important;
         }
+        input[type="date"] { color-scheme: dark !important; position: relative; }
         input[type="date"]::-webkit-inner-spin-button {
           -webkit-appearance: none !important;
           display: none !important;
         }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
       `}</style>
 
       <div className="max-w-3xl mx-auto">
@@ -233,8 +239,13 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
               <div className="w-full px-3 py-2.5 bg-slate-950 border border-slate-900 rounded-xl text-xs text-purple-400 font-semibold uppercase tracking-wider shadow-inner min-h-[38px] flex items-center select-none">{loadingContext ? "SYNCING CONTEXT..." : branchName.toUpperCase()}</div>
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest font-mono flex items-center gap-1.5"><Calendar size={11} className="text-slate-400" /> Expense Allocation Date</label>
-              <input required type="date" value={form.expenseDate} onChange={(e) => setForm({ ...form, expenseDate: e.target.value })} className="no-spinner w-full px-3 py-2.5 bg-slate-950/80 border border-slate-900 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-purple-500/40 transition-all font-mono" />
+              <label className="text-[11px] font-bold text-slate-100 uppercase tracking-widest font-mono flex items-center gap-1.5"><Calendar size={11} className="text-slate-100" /> Expense Allocation Date</label>
+              <DateInput
+                required
+                value={form.expenseDate}
+                onChange={(e) => setForm({ ...form, expenseDate: e.target.value })}
+                className="w-full px-3 py-2.5 bg-slate-950/80 border border-slate-900 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-purple-500/40 transition-all font-mono"
+              />
             </div>
           </div>
 
@@ -255,14 +266,12 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
             </select>
           </div>
 
-          {/* ✅ Loading / Breker witharai - Total Payable ekata udin */}
           {isCubeExpense && (
             <div className="p-4 bg-amber-950/10 border border-amber-500/25 rounded-xl space-y-4">
               <p className="text-[11px] font-bold text-amber-400 uppercase tracking-widest font-mono flex items-center gap-1.5"><Boxes size={12} /> Cube Quantity Details - {form.expenseType}</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest font-mono">Crusher Load Quantity</label>
-                  {/* ✅ FIXED - Arrow na, nikamma type karanna puluwan */}
                   <NoSpinnerInput
                     placeholder="Ex: 10"
                     value={form.crusherLoadQuantity}
@@ -272,7 +281,6 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest font-mono">Outside Load Quantity</label>
-                  {/* ✅ FIXED - Arrow na, nikamma type karanna puluwan */}
                   <NoSpinnerInput
                     placeholder="Ex: 5"
                     value={form.outsideLoadQuantity}
@@ -289,7 +297,6 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest font-mono">Unit Cube Quantity</label>
-                  {/* ✅ FIXED - Arrow na, nikamma type karanna puluwan */}
                   <NoSpinnerInput
                     placeholder="Ex: 1500"
                     value={form.unitCubeQuantity}
@@ -304,7 +311,6 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="flex flex-col gap-1.5">
               <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest font-mono flex items-center gap-1.5"><Wallet size={11} className="text-slate-500" /> Total Payable Amount (LKR) {isCubeExpense && "- Auto"}</label>
-              {/* ✅ FIXED - Arrow na, nikamma type karanna puluwan */}
               <NoSpinnerInput
                 placeholder="0.00"
                 value={form.totalPayable}
@@ -316,7 +322,6 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-[11px] font-bold text-slate-400 uppercase tracking-widest font-mono flex items-center gap-1.5"><CreditCard size={11} className="text-slate-500" /> Total Paid Amount (LKR)</label>
-              {/* ✅ FIXED - Arrow na, nikamma type karanna puluwan */}
               <NoSpinnerInput
                 placeholder="0.00"
                 value={form.totalPaid}
