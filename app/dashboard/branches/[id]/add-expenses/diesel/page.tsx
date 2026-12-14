@@ -12,6 +12,20 @@ const numberValue = (v: any) => Number(v || 0);
 const formatNumber = (v: any) => Number(v || 0).toLocaleString("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const DIESEL_PRICE = 397;
 
+
+function DateInput({ value, onChange, className = "", iconSize = 16 }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" value={value} onChange={onChange}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`pr-10 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-3 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
+    </div>
+  );
+}
+
 export default function DieselExpensesPage() {
   const params = useParams(); const router = useRouter();
   const branchId = Array.isArray(params?.id)? params.id[0] : String(params?.id || "");
@@ -31,7 +45,6 @@ export default function DieselExpensesPage() {
   const [savingPast, setSavingPast] = useState(false);
   const [filterDate, setFilterDate] = useState(""); const [filterMachine, setFilterMachine] = useState("");
 
-  
   const mapHistory = (arr: any[]) => (arr || [])
     .filter((h: any) => !h.branch_id || String(h.branch_id) === String(branchId)) 
     .map((h: any) => ({
@@ -140,10 +153,8 @@ export default function DieselExpensesPage() {
   const displayInitialAmountRemaining = Math.max(0, originalInitialAmount - displayTotalAmount);
   const displayRemainingBalance = displayInitialAmountRemaining;
 
-
   const branchHistory = useMemo(() => initialHistory.filter(h => !h.branch_id || String(h.branch_id) === String(branchId)), [initialHistory, branchId]);
 
-  
   const effectiveHistory: InitialAdd[] = useMemo(() => {
     if (branchHistory.length === 0 && initialDieselStock > 0) return [{ id: 0, branch_id: branchId, date: initialDate || new Date().toISOString().slice(0,10), diesel: initialDieselStock, amount: initialTotalAmount }];
     return branchHistory;
@@ -183,6 +194,13 @@ export default function DieselExpensesPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 p-4 text-white md:p-6">
+      <style jsx global>{`
+        input[type="date"] { color-scheme: dark !important; position: relative; }
+        input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
+        input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none !important; margin: 0 !important; display: none !important; }
+        input[type="number"] { -moz-appearance: textfield !important; appearance: textfield !important; }
+      `}</style>
       <div className="mx-auto max-w-7xl space-y-5">
         <button onClick={() => router.back()} className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-bold hover:bg-slate-800"><ArrowLeft size={16}/> Back</button>
         <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-700/80 bg-slate-900 p-5 shadow-xl">
@@ -196,7 +214,7 @@ export default function DieselExpensesPage() {
             <button onClick={async () => { await loadInitialHistory(); setShowInitialSummary(true); }} className="h-10 inline-flex items-center gap-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 px-4 text-sm font-bold"><Eye size={16}/> View Summary</button>
           </div>
           <div className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto]">
-            <Field label="Initial Date"><input type="date" value={tempInitialDate} onChange={e => setTempInitialDate(e.target.value)} className={inputClass}/></Field>
+            <Field label="Initial Date"><DateInput value={tempInitialDate} onChange={e => setTempInitialDate(e.target.value)} className={inputClass}/></Field>
             <Field label="Initial Diesel (L)"><input type="number" value={tempInitialDiesel} onChange={e => setTempInitialDiesel(e.target.value)} placeholder="e.g. 745" className={inputClass}/></Field>
             <Field label={`Initial Amount (Rs.) • Auto: Diesel x ${DIESEL_PRICE}`}><input type="number" value={tempInitialAmount} onChange={e => setTempInitialAmount(e.target.value)} placeholder="Auto" className={`${inputClass} bg-cyan-950/30 border-cyan-500/30`}/></Field>
             <button onClick={handleAddInitial} disabled={savingInitial} className="h-12 self-end inline-flex items-center gap-2 rounded-xl bg-cyan-600 px-6 font-bold hover:bg-cyan-500 disabled:opacity-40">{savingInitial? <RefreshCw size={17} className="animate-spin"/> : <Save size={17}/>}Add Stock</button>
@@ -219,7 +237,7 @@ export default function DieselExpensesPage() {
           <form onSubmit={handleSubmit} className="space-y-6 p-6">
             <div className="grid gap-6 md:grid-cols-2">
               <Field label="Machine"><select value={selectedMachine} onChange={e => { setSelectedMachine(e.target.value); if (e.target.value!== "Other Machine") setOtherMachine(""); }} className={inputClass}><option value="">Select Machine</option>{machines.map(m => <option key={m} value={m}>{m}</option>)}<option value="Other Machine">Other Machine</option></select>{selectedMachine === "Other Machine" && <input value={otherMachine} onChange={e => setOtherMachine(e.target.value)} placeholder="Other machine name" className={`${inputClass} mt-3`}/>}</Field>
-              <Field label="Date"><input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass}/></Field>
+              <Field label="Date"><DateInput value={date} onChange={e => setDate(e.target.value)} className={inputClass}/></Field>
             </div>
             <div className="grid gap-6 md:grid-cols-3">
               <Field label="Diesel Quantity (L)"><input type="number" min="0" step="0.01" value={diesel} onChange={e => setDiesel(e.target.value)} placeholder="0.00" className={inputClass}/></Field>
@@ -236,7 +254,7 @@ export default function DieselExpensesPage() {
             <div className="flex flex-wrap gap-3 p-3 rounded-2xl bg-slate-800/50 border border-slate-700/50">
               <div className="flex items-center gap-2"><Filter size={14} className="text-slate-400"/><span className="text-xs font-bold text-slate-400 uppercase">Filter:</span></div>
               <select value={filterMachine} onChange={e=>setFilterMachine(e.target.value)} className="h-9 rounded-lg border border-slate-600 bg-slate-900 px-3 text-xs outline-none"><option value="">All Machines</option>{machines.map(m=> <option key={m} value={m}>{m}</option>)}</select>
-              <div className="flex items-center gap-1.5 h-9 rounded-lg border border-slate-600 bg-slate-50 px-3"><Calendar size={14} className="text-slate-900"/><input type="date" value={filterDate} onChange={e=>setFilterDate(e.target.value)} className="bg-transparent text-xs outline-none text-slate-900" /></div>
+              <DateInput value={filterDate} onChange={e=>setFilterDate(e.target.value)} iconSize={14} className="h-9 rounded-lg border border-slate-600 bg-slate-900 px-3 text-xs outline-none text-white" />
               {isFiltered && <button onClick={clearFilters} className="h-9 inline-flex items-center gap-1 rounded-lg bg-red-500/20 text-red-400 border border-red-500/30 px-3 text-xs font-bold"><X size={12}/>Clear</button>}
             </div>
           </div>
@@ -261,8 +279,8 @@ export default function DieselExpensesPage() {
               </div>
               <div><div className="flex justify-between text-[11px] font-bold text-slate-400 mb-2"><span>Used {originalInitialDiesel > 0 ? Math.round((totalUsedDiesel / originalInitialDiesel) * 100) : 0}%</span><span>Remaining {originalInitialDiesel > 0 ? Math.round((displayRemainingDiesel / originalInitialDiesel) * 100) : 0}%</span></div><div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-blue-500 transition-all" style={{ width: `${originalInitialDiesel > 0 ? Math.min(100, (totalUsedDiesel / originalInitialDiesel) * 100) : 0}%` }} /></div></div>
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3"><h3 className="text-xs font-black uppercase tracking-widest text-cyan-300">Initial Add History • Date Wise • Branch {branchId}</h3><div className="flex items-center gap-2"><div className="flex items-center gap-1.5 h-9 rounded-lg border border-slate-600 bg-slate-900 px-3"><Calendar size={14} className="text-slate-400"/><input type="date" value={initialFilterDate} onChange={e=>setInitialFilterDate(e.target.value)} className="bg-transparent text-xs outline-none" /></div>{initialFilterDate && <button onClick={()=>setInitialFilterDate("")} className="h-9 px-3 rounded-lg bg-red-500/20 text-red-400 border border-red-500/30 text-xs font-bold flex items-center gap-1"><X size={12}/>Clear</button>}<span className="rounded-lg bg-cyan-500/15 text-cyan-300 px-2.5 py-1 text-[11px] font-bold">{filteredHistory.length} Entries • Branch {branchId}</span></div></div>
-                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 mb-3"><h4 className="text-xs font-black uppercase tracking-widest text-amber-300">Kalin Add Karapu Ewa • Manual Add • Branch {branchId}</h4><p className="text-[11px] text-slate-400 mt-1">Kalin add karapu ewa date ekka methana danna. Meka danata branch eke Total Diesel ekata witharai add wenawa.</p><div className="grid grid-cols-3 gap-2 mt-3"><div><label className="text-[10px] font-bold text-slate-400 uppercase">Date</label><input type="date" value={pastDate} onChange={e => setPastDate(e.target.value)} className="h-10 w-full rounded-xl border border-slate-600 bg-slate-800 px-3 text-sm outline-none" /></div><div><label className="text-[10px] font-bold text-slate-400 uppercase">Diesel (L)</label><input type="number" value={pastDiesel} onChange={e => setPastDiesel(e.target.value)} placeholder="331" className="h-10 w-full rounded-xl border border-slate-600 bg-slate-800 px-3 text-sm outline-none" /></div><div><label className="text-[10px] font-bold text-slate-400 uppercase">Amount (Rs)</label><input type="number" value={pastAmount} onChange={e => setPastAmount(e.target.value)} placeholder="131407" className="h-10 w-full rounded-xl border border-slate-600 bg-slate-800 px-3 text-sm outline-none" /></div></div><button onClick={handleAddPastInitial} disabled={savingPast} className="mt-3 w-full h-10 rounded-xl bg-amber-500 font-black text-xs uppercase tracking-wider text-black hover:bg-amber-400 disabled:opacity-40">{savingPast ? "Saving..." : "+ Add Past Entry"}</button><p className="text-[11px] text-slate-500 mt-2">History Total (This Branch): {formatNumber(totalInitialHistoryDiesel)} L / Rs. {formatNumber(totalInitialHistoryAmount)} • DB Total: {formatNumber(originalInitialDiesel)} L / Rs. {formatNumber(originalInitialAmount)}</p></div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3"><h3 className="text-xs font-black uppercase tracking-widest text-cyan-300">Initial Add History • Date Wise • Branch {branchId}</h3><div className="flex items-center gap-2"><DateInput value={initialFilterDate} onChange={e=>setInitialFilterDate(e.target.value)} iconSize={14} className="h-9 rounded-lg border border-slate-600 bg-slate-900 px-3 text-xs outline-none text-white" />{initialFilterDate && <button onClick={()=>setInitialFilterDate("")} className="h-9 px-3 rounded-lg bg-red-500/20 text-red-400 border border-red-500/30 text-xs font-bold flex items-center gap-1"><X size={12}/>Clear</button>}<span className="rounded-lg bg-cyan-500/15 text-cyan-300 px-2.5 py-1 text-[11px] font-bold">{filteredHistory.length} Entries • Branch {branchId}</span></div></div>
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 mb-3"><h4 className="text-xs font-black uppercase tracking-widest text-amber-300">Kalin Add Karapu Ewa • Manual Add • Branch {branchId}</h4><p className="text-[11px] text-slate-400 mt-1">Kalin add karapu ewa date ekka methana danna. Meka danata branch eke Total Diesel ekata witharai add wenawa.</p><div className="grid grid-cols-3 gap-2 mt-3"><div><label className="text-[10px] font-bold text-slate-400 uppercase">Date</label><DateInput value={pastDate} onChange={e => setPastDate(e.target.value)} iconSize={14} className="h-10 w-full rounded-xl border border-slate-600 bg-slate-800 px-3 text-sm outline-none text-white" /></div><div><label className="text-[10px] font-bold text-slate-400 uppercase">Diesel (L)</label><input type="number" value={pastDiesel} onChange={e => setPastDiesel(e.target.value)} placeholder="331" className="h-10 w-full rounded-xl border border-slate-600 bg-slate-800 px-3 text-sm outline-none" /></div><div><label className="text-[10px] font-bold text-slate-400 uppercase">Amount (Rs)</label><input type="number" value={pastAmount} onChange={e => setPastAmount(e.target.value)} placeholder="131407" className="h-10 w-full rounded-xl border border-slate-600 bg-slate-800 px-3 text-sm outline-none" /></div></div><button onClick={handleAddPastInitial} disabled={savingPast} className="mt-3 w-full h-10 rounded-xl bg-amber-500 font-black text-xs uppercase tracking-wider text-black hover:bg-amber-400 disabled:opacity-40">{savingPast ? "Saving..." : "+ Add Past Entry"}</button><p className="text-[11px] text-slate-500 mt-2">History Total (This Branch): {formatNumber(totalInitialHistoryDiesel)} L / Rs. {formatNumber(totalInitialHistoryAmount)} • DB Total: {formatNumber(originalInitialDiesel)} L / Rs. {formatNumber(originalInitialAmount)}</p></div>
                 {filteredHistory.length === 0 ? <p className="rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-6 text-center text-sm text-slate-500">Me branch eke Initial Add History na.</p> : <div className="overflow-hidden rounded-2xl border border-cyan-500/20"><table className="w-full text-sm"><thead className="bg-slate-900"><tr className="text-left text-[10px] uppercase tracking-wider text-slate-500"><th className="px-4 py-3">Date</th><th className="px-4 py-3 text-right">Initial Diesel</th><th className="px-4 py-3 text-right">Initial Amount</th><th className="px-4 py-3"></th></tr></thead><tbody className="divide-y divide-slate-800/70">{filteredHistory.map((h, i) => <tr key={`${h.id}-${i}`} className="hover:bg-slate-800/40"><td className="px-4 py-3 font-bold">{String(h.date).slice(0,10)} {h.id === 0 && <span className="ml-1 rounded bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 text-[9px]">CURRENT STOCK</span>}</td><td className="px-4 py-3 text-right font-bold text-cyan-300">{formatNumber(h.diesel)} L</td><td className="px-4 py-3 text-right font-bold">Rs. {formatNumber(h.amount)}</td><td className="px-4 py-3 text-right">{h.id !== 0 && h.id !== undefined && <button onClick={() => handleDeletePast(h.id)} className="h-7 w-7 inline-flex items-center justify-center rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20"><Trash2 size={13}/></button>}</td></tr>)}</tbody><tfoot className="bg-slate-900"><tr className="font-black"><td className="px-4 py-3 text-slate-400">Total (History - This Branch)</td><td className="px-4 py-3 text-right text-cyan-300">{formatNumber(totalInitialHistoryDiesel)} L</td><td className="px-4 py-3 text-right">Rs. {formatNumber(totalInitialHistoryAmount)}</td><td></td></tr></tfoot></table></div>}
               </div>
               <div><div className="flex items-center justify-between mb-3"><h3 className="text-xs font-black uppercase tracking-widest text-slate-400">Date Wise Summary • Diesel Used • Branch {branchId}</h3><span className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-bold">{dateWiseSummary.length} Days</span></div>{dateWiseSummary.length === 0 ? <p className="rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-6 text-center text-sm text-slate-500">Thama records na</p> : <div className="overflow-hidden rounded-2xl border border-slate-800"><table className="w-full text-sm"><thead className="bg-slate-900"><tr className="text-left text-[10px] uppercase tracking-wider text-slate-500"><th className="px-4 py-3">Date</th><th className="px-4 py-3 text-center">Records</th><th className="px-4 py-3 text-right">Diesel</th><th className="px-4 py-3 text-right">Amount</th></tr></thead><tbody className="divide-y divide-slate-800/70">{dateWiseSummary.map((row) => <tr key={row.date} className="hover:bg-slate-800/40"><td className="px-4 py-3"><p className="font-bold">{row.date}</p><p className="text-[11px] text-slate-500">{Array.from(row.machines).slice(0, 2).join(", ")}{row.machines.size > 2 ? ` +${row.machines.size - 2} more` : ""}</p></td><td className="px-4 py-3 text-center"><span className="rounded-lg bg-slate-800 px-2 py-1 text-[11px] font-bold">{row.count}</span></td><td className="px-4 py-3 text-right font-bold text-cyan-300">{formatNumber(row.diesel)} L</td><td className="px-4 py-3 text-right font-bold">Rs. {formatNumber(row.amount)}</td></tr>)}</tbody><tfoot className="bg-slate-900"><tr className="font-black"><td className="px-4 py-3 text-slate-400">Total</td><td className="px-4 py-3 text-center">{expenses.length}</td><td className="px-4 py-3 text-right text-cyan-300">{formatNumber(totalUsedDiesel)} L</td><td className="px-4 py-3 text-right">Rs. {formatNumber(totalPayable)}</td></tr></tfoot></table></div>}</div>
