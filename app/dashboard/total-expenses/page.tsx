@@ -60,6 +60,20 @@ const formatCurrency = (value: unknown) =>
     maximumFractionDigits: 2,
   });
 
+
+function DateInput({ value, onChange, className = "", iconSize = 14 }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" value={value} onChange={onChange}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`pr-9 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
+    </div>
+  );
+}
+
 function TotalExpensesContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -83,7 +97,6 @@ function TotalExpensesContent() {
   const [detailCategory, setDetailCategory] = useState<string>("All");
   const [detailSearch, setDetailSearch] = useState("");
 
-  // ✅ Ekama Date Filter - Single Date witharai, From/To na
   const [globalDate, setGlobalDate] = useState("");
   const hasDateFilter = !!globalDate;
 
@@ -146,13 +159,11 @@ function TotalExpensesContent() {
     router.push(`/dashboard/total-expenses${query ? `?${query}` : ""}`);
   };
 
-  // ✅ Date eken filter karapu Detail rows
   const dateFilteredDetail = useMemo(() => {
     if (!hasDateFilter) return detailRows;
     return detailRows.filter((r) => (r.expense_date || "").slice(0, 10) === globalDate);
   }, [detailRows, globalDate, hasDateFilter]);
 
-  // ✅ Date filter thiyenawanam Summary eka Detail rows walin hadanawa
   const summaryFromDetail = useMemo(() => {
     if (!hasDateFilter) return null;
     const map = new Map<string, BranchExpense>();
@@ -255,6 +266,11 @@ function TotalExpensesContent() {
 
   return (
     <main className="min-h-screen bg-slate-950 p-3 text-slate-100 sm:p-5 lg:p-6">
+      <style jsx global>{`
+        input[type="date"] { color-scheme: dark !important; position: relative; }
+        input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
+      `}</style>
       <div className="mx-auto max-w-7xl space-y-4">
         <header className="flex flex-col justify-between gap-3 border-b border-slate-800 pb-3 sm:flex-row sm:items-center">
           <div className="space-y-2">
@@ -357,7 +373,6 @@ function TotalExpensesContent() {
           </div>
         </header>
 
-        {/* ===== ✅ Ekama Date Filter - Date witharai ===== */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
           <div className="flex items-center gap-2">
             <Calendar size={14} className="text-emerald-400" />
@@ -371,11 +386,10 @@ function TotalExpensesContent() {
 
           <div className="flex flex-wrap items-center gap-2 flex-1 sm:justify-end">
             <span className="text-[10px] text-slate-500">Date:</span>
-            <input
-              type="date"
+            <DateInput
               value={globalDate}
               onChange={(e) => setGlobalDate(e.target.value)}
-              className="px-2 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-slate-200 outline-none focus:border-emerald-500/40"
+              className="px-2 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-[11px] text-slate-100 outline-none focus:border-emerald-500/40"
             />
             <button
               onClick={clearDateFilter}
@@ -386,7 +400,6 @@ function TotalExpensesContent() {
           </div>
         </div>
 
-        {/* ===== 1. Uda Summary Matrix ===== */}
         <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70">
           <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3 text-xs font-semibold">
             <div className="flex items-center gap-2"><FileSpreadsheet size={14} className="text-emerald-400" /> Infrastructure Financial Auditing Matrix {hasDateFilter && <span className="text-[10px] font-bold text-emerald-400">(Filtered: {globalDate})</span>}</div>
@@ -435,7 +448,6 @@ function TotalExpensesContent() {
           </div>
         </section>
 
-        {/* ===== 2. Detail Table ===== */}
         <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/70">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
             <div className="flex items-center gap-2.5">
