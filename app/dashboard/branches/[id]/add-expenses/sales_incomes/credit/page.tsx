@@ -32,7 +32,7 @@ function DateInput({ name, value, onChange, required = false, className = "", ic
         onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
         className={`pr-10 [color-scheme:dark] cursor-pointer ${className}`}
       />
-      <Calendar size={iconSize} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-100 pointer-events-none" />
+      <Calendar size={iconSize} className="absolute right-3 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
     </div>
   );
 }
@@ -110,9 +110,7 @@ function CreditPageContent() {
   const overdueAmount = useMemo(() => dateFiltered.filter((r) => r.promise_date && r.promise_date.slice(0, 10) < getToday()).reduce((t, r) => t + Number(r.credit_amount || 0), 0), [dateFiltered]);
 
   const filtered = search
-    ? dateFiltered.filter((r) =>
-        (r.customer_name + r.contact_number + r.vehicle_number + r.bill_number + r.product_name).toLowerCase().includes(search.toLowerCase())
-      )
+    ? dateFiltered.filter((r) => (r.customer_name + r.contact_number + r.vehicle_number + r.bill_number + r.product_name).toLowerCase().includes(search.toLowerCase()))
     : dateFiltered;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -234,9 +232,9 @@ function CreditPageContent() {
   return (
     <div className="min-h-screen bg-[#070a12] text-slate-100 p-6 sm:p-10 flex flex-col items-center font-mono text-xs">
       <style jsx global>{`
-        input[type="date"] { color-scheme: dark !important; }
+        input[type="date"] { color-scheme: dark !important; position: relative; }
         input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
-        input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0 !important; position: absolute; right: 0; width: 40px; height: 100%; cursor: pointer; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
         input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none !important; margin: 0 !important; display: none !important; }
         input[type="number"] { -moz-appearance: textfield !important; appearance: textfield !important; }
       `}</style>
