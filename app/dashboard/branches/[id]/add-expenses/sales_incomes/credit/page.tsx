@@ -23,6 +23,20 @@ function getToday(): string {
   return new Date().toISOString().split("T")[0];
 }
 
+
+function DateInput({ name, value, onChange, required = false, className = "", iconSize = 16 }: { name?: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; required?: boolean; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" name={name} value={value} onChange={onChange} required={required}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`pr-10 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-100 pointer-events-none" />
+    </div>
+  );
+}
+
 function CreditPageContent() {
   const router = useRouter();
   const params = useParams();
@@ -37,7 +51,6 @@ function CreditPageContent() {
   const creditAmountFromURL = Number(searchParams.get("credit_amount") || 0);
   const unitPrice = Number(searchParams.get("unit_price") || 0);
   const quantity = Number(searchParams.get("quantity") || 0);
-  // ✅ FIX 1: Sales page eken ena MANUAL discount eka URL eken gannawa
   const discountFromURL = Number(searchParams.get("discount") || 0);
 
   const [records, setRecords] = useState<CreditRecord[]>([]);
@@ -64,8 +77,6 @@ function CreditPageContent() {
   }, [creditAmountFromURL]);
 
   const creditAmount = Number(form.credit_amount || 0);
-  // ✅ FIX 2: Amount = Unit Price x Qty (URL total) - Paid + Credit newei
-  // Paid + Credit + Discount = Amount wenna one
   const calcTotal = totalAmountFromURL > 0 ? totalAmountFromURL : unitPrice * quantity;
   const displayTotal = calcTotal;
 
@@ -120,7 +131,6 @@ function CreditPageContent() {
       setErrorMsg("Please enter Credit Amount.");
       return;
     }
-    // ✅ FIX 3: Paid + Credit + Discount > Amount nam save karanna epa
     if (paidAmount + creditAmount + discountFromURL > calcTotal) {
       setErrorMsg(`Paid (${paidAmount}) + Credit (${creditAmount}) + Discount (${discountFromURL}) = ${paidAmount + creditAmount + discountFromURL} - Amount (${calcTotal}) ta wada wadi wenna ba.`);
       return;
@@ -128,9 +138,7 @@ function CreditPageContent() {
     try {
       setIsSaving(true);
       setErrorMsg("");
-
       const finalTotal = calcTotal;
-
       const res = await fetch("/api/expences/sales-credits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -163,10 +171,9 @@ function CreditPageContent() {
             unit_price: unitPrice,
             quantity: quantity,
             amount: finalTotal,
-            // ✅ FIX 4: Me tika thamai loku fix eka
-            credit: creditAmount,        // Credit ekata Credit eka
-            paid: paidAmount,            // Paid ekata Paid eka
-            discount: discountFromURL,    // Discount ekata MANUAL discount eka - Credit eka newei
+            credit: creditAmount,
+            paid: paidAmount,
+            discount: discountFromURL,
           }),
         });
         const saleResult = await saleRes.json();
@@ -226,6 +233,13 @@ function CreditPageContent() {
 
   return (
     <div className="min-h-screen bg-[#070a12] text-slate-100 p-6 sm:p-10 flex flex-col items-center font-mono text-xs">
+      <style jsx global>{`
+        input[type="date"] { color-scheme: dark !important; }
+        input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0 !important; position: absolute; right: 0; width: 40px; height: 100%; cursor: pointer; }
+        input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none !important; margin: 0 !important; display: none !important; }
+        input[type="number"] { -moz-appearance: textfield !important; appearance: textfield !important; }
+      `}</style>
       <div className="w-full max-w-6xl space-y-6">
         <div className="flex items-center justify-between border-b border-slate-800/80 pb-6">
           <div className="flex items-center gap-4">
@@ -250,31 +264,23 @@ function CreditPageContent() {
             <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3"><p className="text-[10px] text-slate-500 uppercase">Paid</p><p className="font-black text-slate-200 mt-1">LKR {paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
             <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3"><p className="text-[10px] text-amber-400 uppercase">Credit Amount</p><p className="font-black text-amber-400 mt-1">LKR {creditAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p></div>
           </div>
-          {/* ✅ Discount eka summary eke pennanawa - manual agaya */}
           <p className="text-[10px] text-slate-500 mt-3">Paid: LKR {paidAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Credit: LKR {creditAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} + Discount (Manual): LKR {discountFromURL.toLocaleString(undefined, { minimumFractionDigits: 2 })} = Total: LKR {displayTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
         </div>
 
         <div className="p-6 rounded-2xl bg-[#0d1527]/60 border border-slate-800">
           <h2 className="text-xs font-bold uppercase tracking-widest flex items-center gap-2 mb-4"><Plus size={14} className="text-amber-400" /> Customer Credit Details</h2>
           <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5"><User size={12} /> Customer Name *</label><input name="customer_name" value={form.customer_name} onChange={handleChange} required placeholder="Ex: Nimantha Perera" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl focus:border-amber-500/60 focus:outline-none" /></div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5"><Phone size={12} /> Contact Number *</label><input name="contact_number" value={form.contact_number} onChange={handleChange} required placeholder="Ex: 077 123 4567" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl focus:border-amber-500/60 focus:outline-none" /></div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5"><Calendar size={12} /> Promise Date *</label><input type="date" name="promise_date" value={form.promise_date} onChange={handleChange} required className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl focus:border-amber-500/60 focus:outline-none" /></div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5"><Car size={12} /> Vehicle Number *</label><input name="vehicle_number" value={form.vehicle_number} onChange={handleChange} required placeholder="Ex: WP ABC-1234" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl focus:border-amber-500/60 focus:outline-none uppercase" /></div>
+            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5"><User size={12} /> Customer Name *</label><input name="customer_name" value={form.customer_name} onChange={handleChange} required placeholder="Ex: Nimantha Perera" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 focus:border-amber-500/60 focus:outline-none" /></div>
+            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5"><Phone size={12} /> Contact Number *</label><input name="contact_number" value={form.contact_number} onChange={handleChange} required placeholder="Ex: 077 123 4567" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 focus:border-amber-500/60 focus:outline-none" /></div>
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-bold text-slate-100 uppercase flex items-center gap-1.5"><Calendar size={12} /> Promise Date *</label>
+              <DateInput name="promise_date" value={form.promise_date} onChange={handleChange} required className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 focus:border-amber-500/60 focus:outline-none" />
+            </div>
+            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1.5"><Car size={12} /> Vehicle Number *</label><input name="vehicle_number" value={form.vehicle_number} onChange={handleChange} required placeholder="Ex: WP ABC-1234" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 focus:border-amber-500/60 focus:outline-none uppercase" /></div>
 
             <div className="space-y-1.5 sm:col-span-2">
               <label className="text-[10px] font-bold text-amber-400 uppercase flex items-center gap-1.5"><DollarSign size={12} /> Credit Amount (LKR) *</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                name="credit_amount"
-                value={form.credit_amount}
-                onChange={handleChange}
-                required
-                placeholder="Ex: 25000.00"
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-amber-500/40 rounded-xl focus:border-amber-500 focus:outline-none font-black text-amber-400 text-sm"
-              />
+              <input type="number" step="0.01" min="0.01" name="credit_amount" value={form.credit_amount} onChange={handleChange} required placeholder="Ex: 25000.00" className="w-full px-3.5 py-2.5 bg-slate-950 border border-amber-500/40 rounded-xl focus:border-amber-500 focus:outline-none font-black text-amber-400 text-sm" />
               <p className="text-[10px] text-slate-500">
                 {creditAmountFromURL > 0
                   ? `Sales page eken auto awa: LKR ${creditAmountFromURL.toLocaleString(undefined, { minimumFractionDigits: 2 })} - ona nam wenas karanna puluwan.`
@@ -298,13 +304,12 @@ function CreditPageContent() {
             </div>
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-2">
-                <Calendar size={13} className="text-slate-500" />
-                <input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="px-2 py-2 bg-slate-950 border border-slate-800 rounded-xl focus:border-amber-500/60 focus:outline-none" />
+                <DateInput value={filterDate} onChange={(e) => setFilterDate(e.target.value)} iconSize={14} className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 focus:border-amber-500/60 focus:outline-none" />
                 {filterDate && <button onClick={() => setFilterDate("")} className="px-2 py-2 bg-slate-900 border border-slate-800 rounded-xl text-[10px] font-bold">Clear</button>}
               </div>
               <div className="relative">
                 <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search customer / vehicle / bill..." className="pl-7 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl w-full sm:w-64 focus:border-amber-500/60 focus:outline-none" />
+                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search customer / vehicle / bill..." className="pl-7 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl w-full sm:w-64 text-slate-100 focus:border-amber-500/60 focus:outline-none" />
               </div>
               <button onClick={exportCreditCSV} className="px-3 py-2 bg-amber-500 text-black font-bold rounded-xl flex items-center gap-1.5"><Download size={13} /> Export</button>
             </div>
@@ -348,9 +353,9 @@ function CreditPageContent() {
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-amber-500/20 font-black">
-                    <td colSpan={8} className="py-3 px-4 text-right uppercase text-slate-300">Total Credit ({filtered.length})</td>
+                    <td colSpan={7} className="py-3 px-4 text-right uppercase text-slate-300">Total Credit ({filtered.length})</td>
                     <td className="py-3 px-4 text-right text-amber-400">LKR {totalCredit.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                    <td />
+                    <td colSpan={2} />
                   </tr>
                 </tfoot>
               </table>
