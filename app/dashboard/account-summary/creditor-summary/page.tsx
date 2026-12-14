@@ -44,12 +44,25 @@ const getCreditStatus = (promiseDate: string) => {
   return { label: "Pending", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" };
 };
 
+function DateInput({ value, onChange, className = "", iconSize = 14 }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" value={value} onChange={onChange}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`pr-9 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
+    </div>
+  );
+}
+
 export default function CreditorSummaryPage() {
   const [date, setDate] = useState("all");
   const [branchFilter, setBranchFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [creditorFilter, setCreditorFilter] = useState("all"); // ✅ ALUTH - Creditor Name filter eka
+  const [creditorFilter, setCreditorFilter] = useState("all");
   const [isLoading, setIsLoading] = useState(true);
   const [credits, setCredits] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
@@ -93,7 +106,6 @@ export default function CreditorSummaryPage() {
   }, []);
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  // ✅ ALUTH - Wen wenama creditor names list eka (dropdown ekata)
   const creditorList = useMemo(() => {
     const map = new Map<string, { name: string; count: number; total: number }>();
     credits.forEach((c: any) => {
@@ -109,7 +121,6 @@ export default function CreditorSummaryPage() {
   const filtered = useMemo(() => credits.filter((c: any) => {
     if (date !== "all" && c._created !== date) return false;
     if (branchFilter !== "all" && String(c._branchId) !== branchFilter) return false;
-    // ✅ Creditor Name eken witharak filter - meka thama oya illuwe de
     if (creditorFilter !== "all" && c._creditorKey !== creditorFilter) return false;
     if (c._credit <= 0) return false;
     if (statusFilter === "overdue" && getCreditStatus(c._promise).label !== "Overdue") return false;
@@ -141,6 +152,11 @@ export default function CreditorSummaryPage() {
 
   return (
     <div className="min-h-screen bg-[#060913] p-4 sm:p-6 lg:p-8 font-sans text-xs text-slate-100">
+      <style jsx global>{`
+        input[type="date"] { color-scheme: dark !important; position: relative; }
+        input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
+      `}</style>
       <div className="mx-auto max-w-[1280px] space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-white/[0.06] pb-6">
           <div>
@@ -159,14 +175,13 @@ export default function CreditorSummaryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/[0.06] bg-[#0B1226] p-4">
-          <div className="flex items-center gap-2"><Calendar size={14} className="text-slate-400" />
+          <div className="flex items-center gap-2">
             <select value={date} onChange={e => setDate(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Dates</option>{allDates.map(d => <option key={d} value={d}>{d}</option>)}</select>
-            <input type="date" value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none" />
+            <DateInput value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-100 ring-1 ring-white/10 focus:outline-none focus:ring-amber-500/50" />
           </div>
           <div className="flex items-center gap-2"><Building2 size={14} className="text-slate-400" />
             <select value={branchFilter} onChange={e => setBranchFilter(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Branches ({branches.length})</option>{branches.map((b: any) => <option key={b.id} value={String(b.id)}>{b.branch_name}</option>)}</select>
           </div>
-          {/* ✅ ALUTH - CREDITOR NAME FILTER EKA */}
           <div className="flex items-center gap-2"><Users size={14} className="text-amber-400" />
             <select value={creditorFilter} onChange={e => setCreditorFilter(e.target.value)} className="rounded-xl bg-slate-500/10 px-3 py-2.5 text-slate-200 ring-1 ring-amber-500/30 focus:outline-none">
               <option value="all" className="bg-slate-950">All Creditors ({creditorList.length})</option>
@@ -182,7 +197,6 @@ export default function CreditorSummaryPage() {
           {(creditorFilter !== "all" || statusFilter !== "all" || date !== "all" || branchFilter !== "all" || search) && <button onClick={clearFilters} className="rounded-xl bg-slate-800 px-3 py-2.5 font-bold hover:bg-slate-700">Clear Filters</button>}
         </div>
 
-        {/* ✅ Creditor 1k select kalama ege summary eka penawa */}
         {creditorFilter !== "all" && (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
             <p className="font-bold">Showing only: <span className="text-amber-400 uppercase">{creditorList.find(c => c.name.toLowerCase() === creditorFilter)?.name}</span> - {filtered.length} bills</p>
