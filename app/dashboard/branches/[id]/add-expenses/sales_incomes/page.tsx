@@ -493,7 +493,7 @@ function SalesIncomesContent() {
 
   const clearFilters = () => { setFilterDate(""); setFilterName(""); setCreditSearch(""); };
   const deleteItem = incomes.find((x) => String(x.id) === String(deleteId));
-  const inputCls = "w-full px-2 py-2 bg-slate-950 border border-amber-500/50 rounded-lg text-slate-100 text-xs focus:border-amber-400 focus:outline-none";
+  const inputCls = "w-full px-2 py-2 bg-slate-950 border border-amber-500/50 rounded-lg text-slate-100 text-xs [color-scheme:dark] focus:border-amber-400 focus:outline-none";
 
   return (
     <div className="min-h-screen bg-[#070a12] text-slate-100 p-6 sm:p-10 flex flex-col items-center relative overflow-hidden font-mono text-xs">
@@ -503,6 +503,9 @@ function SalesIncomesContent() {
         input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none !important; margin: 0 !important; display: none !important; }
         input[type="number"] { -moz-appearance: textfield !important; appearance: textfield !important; }
         input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"] { color-scheme: dark !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1) !important; opacity: 0.8; cursor: pointer; }
+        input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
       `}</style>
       <div className="absolute top-0 left-1/4 w-[500px] h-[300px] bg-red-600/10 blur-[140px] pointer-events-none rounded-full" />
       <div className="w-full max-w-6xl space-y-6 relative z-10">
@@ -529,7 +532,7 @@ function SalesIncomesContent() {
                 <optgroup label="Vegetables - Manual Price">{products.filter((p) => p.category === "vegetable").map((p) => (<option key={p.product_name} value={p.product_name}>Manual Price</option>))}</optgroup>
               </datalist>
             </div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-100 uppercase tracking-wider flex items-center gap-1.5"><Calendar size={12} />Date</label><input type="date" name="date" value={formData.date} onChange={handleInputChange} required className="no-spinner w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-200 focus:border-red-500/60 focus:outline-none transition-colors" /></div>
+            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-100 uppercase tracking-wider flex items-center gap-1.5"><Calendar size={12} />Date</label><input type="date" name="date" value={formData.date} onChange={handleInputChange} required className="no-spinner w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 [color-scheme:dark] focus:border-red-500/60 focus:outline-none transition-colors" /></div>
             <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><Tag size={12} />Unit Price (LKR) - Auto</label><NoSpinnerInput name="unit_price" value={formData.unit_price} onChange={(v) => handleNumberChange("unit_price", v)} placeholder="Auto / Manual" className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-200 focus:border-red-500/60 focus:outline-none transition-colors" /></div>
             <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><Hash size={12} />Quantity</label><NoSpinnerInput name="quantity" value={formData.quantity} onChange={(v) => handleNumberChange("quantity", v)} placeholder="0" className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-200 focus:border-red-500/60 focus:outline-none transition-colors" /></div>
             <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><DollarSign size={12} />Amount (LKR) - Auto</label><div className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-800 rounded-xl text-emerald-400 font-black text-sm">LKR {calculatedAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
@@ -554,10 +557,10 @@ function SalesIncomesContent() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-2">
                 <Search size={14} className="text-slate-400" />
-                <input list="filter-product-list" value={filterName} onChange={(e) => setFilterName(e.target.value)} placeholder="Filter by Name... (3/4, Tomato)" className="px-3 py-2 bg-slate-50/80 border border-slate-800 rounded-xl text-slate-900 focus:border-red-500/60 focus:outline-none transition-colors w-56" />
+                <input list="filter-product-list" value={filterName} onChange={(e) => setFilterName(e.target.value)} placeholder="Filter by Name... (3/4, Tomato)" className="px-3 py-2 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:border-red-500/60 focus:outline-none transition-colors w-56" />
                 <datalist id="filter-product-list">{products.map((p) => <option key={p.product_name} value={p.product_name} />)}</datalist>
               </div>
-              <input id="filter-date" type="date" value={filterDate} onChange={(event) => setFilterDate(event.target.value)} className="no-spinner px-3 py-2 bg-slate-50/80 border border-slate-800 rounded-xl text-slate-900 focus:border-red-500/60 focus:outline-none transition-colors" />
+              <input id="filter-date" type="date" value={filterDate} onChange={(event) => setFilterDate(event.target.value)} className="no-spinner px-3 py-2 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 [color-scheme:dark] focus:border-red-500/60 focus:outline-none transition-colors" />
               {(filterDate || filterName) && (<button type="button" onClick={clearFilters} className="px-3 py-2 text-slate-400 hover:text-red-400 border border-slate-800 hover:border-red-500/50 rounded-xl transition-colors text-[10px] font-bold">Clear Filter <X size={12} className="inline" /></button>)}
             </div>
           </div>
