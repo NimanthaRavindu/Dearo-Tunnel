@@ -9,25 +9,36 @@ interface Employee {
   name: string;
 }
 
+
+function DateInput({ value, onChange, required = false, className = "", iconSize = 16 }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; required?: boolean; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" value={value} onChange={onChange} required={required}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`pr-10 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-3 top-1/2 -translate-y-1/2 text-white z-10 pointer-events-none" />
+    </div>
+  );
+}
+
 export default function AddSalaryExpensePage() {
   const router = useRouter();
   const params = useParams();
   
   const rawBranchId = params?.id ? decodeURIComponent(params.id as string) : "";
 
-  // UI & Loading States
   const [branchName, setBranchName] = useState("");
   const [isBranchLoading, setIsBranchLoading] = useState(true);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [isEmployeesLoading, setIsEmployeesLoading] = useState(true);
   
-  // Form Control States
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [allocationDate, setAllocationDate] = useState(new Date().toISOString().split('T')[0]);
   const [totalPayable, setTotalPayable] = useState("");
   const [totalPaid, setTotalPaid] = useState("");
   
-  // Execution Log States
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -78,7 +89,6 @@ export default function AddSalaryExpensePage() {
     setErrorMessage("");
     setSuccessMessage("");
 
-    // 🛡️ CRITICAL GATEKEEPER VALIDATION 
     if (!rawBranchId || rawBranchId === "[id]" || isBranchLoading) {
       setErrorMessage("EXECUTION FAULT: Branch Node ID context is unstable or uninitialized.");
       return;
@@ -116,7 +126,6 @@ export default function AddSalaryExpensePage() {
 
       if (res.ok && result.success) {
         setSuccessMessage("TRANSACTION INGESTED: Salary ledger matrix updated successfully.");
-   
         setSelectedEmployeeId("");
         setTotalPayable("");
         setTotalPaid("");
@@ -133,9 +142,13 @@ export default function AddSalaryExpensePage() {
 
   return (
     <div className="min-h-screen bg-[#070a12] text-slate-300 p-8 antialiased font-mono">
+      <style jsx global>{`
+        input[type="date"] { color-scheme: dark !important; position: relative; }
+        input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
+      `}</style>
       <div className="max-w-2xl mx-auto">
         
-        {/* Top Header Navigation */}
         <div className="mb-8 flex items-center gap-3 border-b border-slate-900 pb-4">
           <button 
             type="button"
@@ -152,7 +165,6 @@ export default function AddSalaryExpensePage() {
           </div>
         </div>
 
-        {/* Status Alerts Display */}
         {errorMessage && (
           <div className="mb-6 p-4 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl text-xs flex items-start gap-2.5">
             <AlertCircle size={16} className="shrink-0 mt-0.5" />
@@ -167,10 +179,8 @@ export default function AddSalaryExpensePage() {
           </div>
         )}
 
-        {/* Main Operational Card Form */}
         <form onSubmit={handleCommitRecord} className="bg-slate-950/40 border border-slate-900 rounded-2xl p-6 space-y-6 shadow-2xl backdrop-blur-sm">
           
-          {/* Row 1: Designated Branch & Expense Date */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
@@ -185,20 +195,18 @@ export default function AddSalaryExpensePage() {
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                <Calendar size={12} className="text-slate-300" /> Expense Allocation Date
+              <label className="block text-[10px] font-bold text-slate-100 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Calendar size={12} className="text-slate-100" /> Expense Allocation Date
               </label>
-              <input
-                type="date"
+              <DateInput
                 required
-                className="w-full bg-slate-950 border border-slate-900 p-3 rounded-xl text-xs text-slate-200 focus:outline-none focus:border-purple-600 transition-colors"
                 value={allocationDate}
                 onChange={(e) => setAllocationDate(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-900 p-3 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-purple-600 transition-colors"
               />
             </div>
           </div>
 
-          {/* Row 2: Select Target Employee Dropdown */}
           <div>
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <Users size={12} className="text-slate-500" /> Select Target Employee Vector
@@ -221,7 +229,6 @@ export default function AddSalaryExpensePage() {
             </select>
           </div>
 
-          {/* Row 3: Static Reason Field */}
           <div>
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
               Expense Classification Reason
@@ -234,7 +241,6 @@ export default function AddSalaryExpensePage() {
             />
           </div>
 
-          {/* Row 4: Financial Input Elements (Payable & Paid) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
@@ -271,7 +277,6 @@ export default function AddSalaryExpensePage() {
             </div>
           </div>
 
-          {/* Row 5: Dynamic Auto-Calculated Balance Box */}
           <div className="bg-slate-950 border border-slate-900 rounded-xl p-4 flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Auto-Calculated Balance Deferred</span>
             <span className={`text-xs font-bold ${calculatedBalance > 0 ? "text-amber-400" : "text-slate-500"}`}>
@@ -279,7 +284,6 @@ export default function AddSalaryExpensePage() {
             </span>
           </div>
 
-          {/* Row 6: Submit Ledger Button Component */}
           <button
             type="submit"
             disabled={isBranchLoading || isSubmitting}
