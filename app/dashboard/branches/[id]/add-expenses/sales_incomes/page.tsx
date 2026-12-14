@@ -75,6 +75,20 @@ function NoSpinnerInput({ value, onChange, placeholder, name, className = "", di
   );
 }
 
+// ✅ White calendar icon ekka date input eka
+function DateInput({ name, value, onChange, required = false, className = "", iconSize = 16 }: { name?: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; required?: boolean; className?: string; iconSize?: number; }) {
+  return (
+    <div className="relative">
+      <input
+        type="date" name={name} value={value} onChange={onChange} required={required}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement).showPicker?.(); } catch {} }}
+        className={`no-spinner pr-10 [color-scheme:dark] cursor-pointer ${className}`}
+      />
+      <Calendar size={iconSize} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-100 pointer-events-none" />
+    </div>
+  );
+}
+
 function SalesIncomesContent() {
   const router = useRouter();
   const params = useParams();
@@ -168,9 +182,7 @@ function SalesIncomesContent() {
       });
       if (byBillDateUnder) return Number(byBillDateUnder.credit_amount || 0);
     }
-    const underAmount = allByBill
-      .filter((c) => Number(c.credit_amount || 0) > 0 && Number(c.credit_amount || 0) <= amount)
-      .sort((a, b) => Number(b.credit_amount || 0) - Number(a.credit_amount || 0));
+    const underAmount = allByBill.filter((c) => Number(c.credit_amount || 0) > 0 && Number(c.credit_amount || 0) <= amount).sort((a, b) => Number(b.credit_amount || 0) - Number(a.credit_amount || 0));
     if (underAmount.length > 0) return Number(underAmount[0].credit_amount || 0);
     const byId = credits.find((c) => c.sales_income_id && String(c.sales_income_id) === String(item.id));
     if (byId && Number(byId.credit_amount || 0) > 0 && Number(byId.credit_amount || 0) <= amount) return Number(byId.credit_amount || 0);
@@ -216,14 +228,8 @@ function SalesIncomesContent() {
   };
 
   const getCreditAmountForItem = (item: SalesIncomeItem) => getEffectiveCreditForItem(item);
-
-  const getEffectivePaidForItem = (item: SalesIncomeItem) => {
-    return Number(item.paid ?? 0);
-  };
-
-  const getEffectiveDiscountForItem = (item: SalesIncomeItem) => {
-    return Math.max(0, Number(item.discount ?? 0) || 0);
-  };
+  const getEffectivePaidForItem = (item: SalesIncomeItem) => Number(item.paid ?? 0);
+  const getEffectiveDiscountForItem = (item: SalesIncomeItem) => Math.max(0, Number(item.discount ?? 0) || 0);
 
   const filteredCredits = useMemo(() => {
     let list = credits;
@@ -269,7 +275,6 @@ function SalesIncomesContent() {
   const orphanCreditTotal = useMemo(() => orphanCredits.reduce((t, c) => t + Number(c.credit_amount || 0), 0), [orphanCredits]);
   const matchedCreditTotal = useMemo(() => filteredIncomes.reduce((t, item) => t + getCreditAmountForItem(item), 0), [filteredIncomes, credits]);
   const totalCreditTop = useMemo(() => matchedCreditTotal + orphanCreditTotal, [matchedCreditTotal, orphanCreditTotal]);
-
   const totalPaid = filteredIncomes.reduce((total, item) => total + getEffectivePaidForItem(item), 0);
   const totalAmountRaw = filteredIncomes.reduce((total, item) => total + getAmountForItem(item), 0);
   const totalDiscount = filteredIncomes.reduce((total, item) => total + getEffectiveDiscountForItem(item), 0);
@@ -493,7 +498,7 @@ function SalesIncomesContent() {
 
   const clearFilters = () => { setFilterDate(""); setFilterName(""); setCreditSearch(""); };
   const deleteItem = incomes.find((x) => String(x.id) === String(deleteId));
-  const inputCls = "w-full px-2 py-2 bg-slate-950 border border-amber-500/50 rounded-lg text-slate-100 text-xs [color-scheme:dark] focus:border-amber-400 focus:outline-none";
+  const inputCls = "w-full px-2 py-2 bg-slate-950 border border-amber-500/50 rounded-lg text-slate-100 text-xs focus:border-amber-400 focus:outline-none";
 
   return (
     <div className="min-h-screen bg-[#070a12] text-slate-100 p-6 sm:p-10 flex flex-col items-center relative overflow-hidden font-mono text-xs">
@@ -504,8 +509,7 @@ function SalesIncomesContent() {
         input[type="number"] { -moz-appearance: textfield !important; appearance: textfield !important; }
         input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
         input[type="date"] { color-scheme: dark !important; }
-        input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1) !important; opacity: 0.8; cursor: pointer; }
-        input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+        input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0 !important; position: absolute; right: 0; width: 40px; height: 100%; cursor: pointer; }
       `}</style>
       <div className="absolute top-0 left-1/4 w-[500px] h-[300px] bg-red-600/10 blur-[140px] pointer-events-none rounded-full" />
       <div className="w-full max-w-6xl space-y-6 relative z-10">
@@ -532,7 +536,10 @@ function SalesIncomesContent() {
                 <optgroup label="Vegetables - Manual Price">{products.filter((p) => p.category === "vegetable").map((p) => (<option key={p.product_name} value={p.product_name}>Manual Price</option>))}</optgroup>
               </datalist>
             </div>
-            <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-100 uppercase tracking-wider flex items-center gap-1.5"><Calendar size={12} />Date</label><input type="date" name="date" value={formData.date} onChange={handleInputChange} required className="no-spinner w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 [color-scheme:dark] focus:border-red-500/60 focus:outline-none transition-colors" /></div>
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-bold text-slate-100 uppercase tracking-wider flex items-center gap-1.5"><Calendar size={12} />Date</label>
+              <DateInput name="date" value={formData.date} onChange={handleInputChange} required className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 focus:border-red-500/60 focus:outline-none transition-colors" />
+            </div>
             <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><Tag size={12} />Unit Price (LKR) - Auto</label><NoSpinnerInput name="unit_price" value={formData.unit_price} onChange={(v) => handleNumberChange("unit_price", v)} placeholder="Auto / Manual" className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-200 focus:border-red-500/60 focus:outline-none transition-colors" /></div>
             <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><Hash size={12} />Quantity</label><NoSpinnerInput name="quantity" value={formData.quantity} onChange={(v) => handleNumberChange("quantity", v)} placeholder="0" className="w-full px-3.5 py-2.5 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-200 focus:border-red-500/60 focus:outline-none transition-colors" /></div>
             <div className="space-y-1.5"><label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><DollarSign size={12} />Amount (LKR) - Auto</label><div className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-800 rounded-xl text-emerald-400 font-black text-sm">LKR {calculatedAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div></div>
@@ -560,7 +567,7 @@ function SalesIncomesContent() {
                 <input list="filter-product-list" value={filterName} onChange={(e) => setFilterName(e.target.value)} placeholder="Filter by Name... (3/4, Tomato)" className="px-3 py-2 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:border-red-500/60 focus:outline-none transition-colors w-56" />
                 <datalist id="filter-product-list">{products.map((p) => <option key={p.product_name} value={p.product_name} />)}</datalist>
               </div>
-              <input id="filter-date" type="date" value={filterDate} onChange={(event) => setFilterDate(event.target.value)} className="no-spinner px-3 py-2 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 [color-scheme:dark] focus:border-red-500/60 focus:outline-none transition-colors" />
+              <DateInput value={filterDate} onChange={(e) => setFilterDate(e.target.value)} iconSize={14} className="px-3 py-2 bg-slate-950/80 border border-slate-800 rounded-xl text-slate-100 focus:border-red-500/60 focus:outline-none transition-colors" />
               {(filterDate || filterName) && (<button type="button" onClick={clearFilters} className="px-3 py-2 text-slate-400 hover:text-red-400 border border-slate-800 hover:border-red-500/50 rounded-xl transition-colors text-[10px] font-bold">Clear Filter <X size={12} className="inline" /></button>)}
             </div>
           </div>
@@ -590,14 +597,14 @@ function SalesIncomesContent() {
                         <tr key={item.id} className="bg-amber-500/10 border-2 border-amber-500/40 align-top">
                           <td className="py-3 px-2"><input name="bill_number" value={rowEditData.bill_number} onChange={handleRowInputChange} className={inputCls} placeholder="B-001" /></td>
                           <td className="py-3 px-2"><input list="row-product-list" value={rowEditData.name} onChange={(e) => handleRowNameChange(e.target.value)} className={inputCls} placeholder="Name" /><datalist id="row-product-list">{products.map((p) => <option key={p.product_name} value={p.product_name} />)}</datalist></td>
-                          <td className="py-3 px-2"><input type="date" name="date" value={rowEditData.date} onChange={handleRowInputChange} className={`no-spinner ${inputCls}`} /></td>
+                          <td className="py-3 px-2"><DateInput name="date" value={rowEditData.date} onChange={handleRowInputChange} iconSize={13} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="unit_price" value={rowEditData.unit_price} onChange={(v) => handleRowNumberChange("unit_price", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="quantity" value={rowEditData.quantity} onChange={(v) => handleRowNumberChange("quantity", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="amount" value={rowEditData.amount} onChange={(v) => handleRowNumberChange("amount", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="paid" value={rowEditData.paid} onChange={(v) => handleRowNumberChange("paid", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="credit" value={rowEditData.credit} onChange={(v) => handleRowNumberChange("credit", v)} className={inputCls} /></td>
                           <td className="py-3 px-2"><NoSpinnerInput name="discount" value={rowEditData.discount} onChange={(v) => handleRowNumberChange("discount", v)} className={inputCls} /></td>
-                          <td className="py-3 px-2"><div className="space-y-1.5 min-w-[160px]"><input name="customer_name" value={rowEditData.customer_name} onChange={handleRowInputChange} className={inputCls} placeholder="Customer Name" /><input name="contact_number" value={rowEditData.contact_number} onChange={handleRowInputChange} className={inputCls} placeholder="Contact - 077..." /><input name="vehicle_number" value={rowEditData.vehicle_number} onChange={handleRowInputChange} className={inputCls} placeholder="Vehicle - EP..." /><input type="date" name="promise_date" value={rowEditData.promise_date} onChange={handleRowInputChange} className={`no-spinner ${inputCls}`} title="Promise Date" /><p className="text-[9px] text-slate-500">Promise Date</p></div></td>
+                          <td className="py-3 px-2"><div className="space-y-1.5 min-w-[160px]"><input name="customer_name" value={rowEditData.customer_name} onChange={handleRowInputChange} className={inputCls} placeholder="Customer Name" /><input name="contact_number" value={rowEditData.contact_number} onChange={handleRowInputChange} className={inputCls} placeholder="Contact - 077..." /><input name="vehicle_number" value={rowEditData.vehicle_number} onChange={handleRowInputChange} className={inputCls} placeholder="Vehicle - EP..." /><DateInput name="promise_date" value={rowEditData.promise_date} onChange={handleRowInputChange} iconSize={13} className={inputCls} /><p className="text-[9px] text-slate-500">Promise Date</p></div></td>
                           <td className="py-3 px-2 text-center"><div className="flex flex-col gap-1.5"><button type="button" onClick={handleSaveRow} disabled={isRowSaving} className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-black uppercase disabled:opacity-50">{isRowSaving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} Save</button><button type="button" onClick={handleCancelRowEdit} disabled={isRowSaving} className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-[10px] font-black uppercase"><X size={12} /> Cancel</button></div></td>
                         </tr>
                       );
