@@ -98,7 +98,7 @@ export default function DaySummaryPage() {
   const fetchAll = useCallback(async () => {
     setIsLoading(true);
     try {
-      const bData = await fetchOne(`/api/branch`);
+      const bData = await fetchOne(`/api/branches`);
       let branchList: any[] = bData.length > 0
         ? bData.map((b: any) => ({ id: String(b.id ?? b.branch_id ?? b.branchId), branch_name: b.branchName || b.bName || b.branch_name || b.name || `Branch ${b.id ?? b.branch_id}` }))
         : [];
