@@ -260,10 +260,10 @@ export default function BreakerSummaryPage({params}:PageProps) {
       `}</style>
       <div className="mx-auto max-w-6xl space-y-6">       
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
-            <button type="button" onClick={() => router.push(`/dashboard/branches/${branchIdFromUrl}/add-expenses`)} className="group flex items-center justify-center p-2 rounded-lg bg-slate-900 border border-slate-800/80 hover:bg-slate-850 hover:text-white transition-all">
+          <div>
+             <button type="button" onClick={() => router.push(`/dashboard/branches/${branchIdFromUrl}/add-expenses`)} className="group flex items-center justify-center p-2 rounded-lg bg-slate-900 border border-slate-800/80 hover:bg-slate-850 hover:text-white transition-all">
               <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
             </button>
-          <div>
             <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30"><Banknote size={18} /></span>
               Breaker Summary
