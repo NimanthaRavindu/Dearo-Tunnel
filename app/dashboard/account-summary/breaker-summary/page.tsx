@@ -1,11 +1,9 @@
 "use client";
-import React, { useEffect, useMemo, useState,use } from "react";
+import React, { useEffect, useMemo, useState, } from "react";
 import { Calendar,ArrowLeft,Fuel, Wallet, Receipt, Building2, Scale,Loader2, Search, Download, Users, Banknote, UserRound, ListChecks, Filter, X,} from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter,useSearchParams } from "next/navigation";
 
-interface PageProps {
-  params: Promise<{ id: string }>;
-}
+
 
 const fmt = (n: number) => `LKR ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const qtyFmt = (n: number) => `${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cube`;
@@ -54,10 +52,9 @@ function DateInput({ value, onChange, className = "", iconSize = 14 }: { value: 
   );
 }
 
-export default function BreakerSummaryPage({params}:PageProps) {
+export default function BreakerSummaryPage() {
   const router = useRouter();
-  const unwrappedParams = use(params);
-  const branchIdFromUrl = unwrappedParams?.id;
+  const params = useSearchParams();
 
   const [date, setDate] = useState("all");
   const [branchFilter, setBranchFilter] = useState("all");
@@ -262,9 +259,16 @@ export default function BreakerSummaryPage({params}:PageProps) {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
           <div>
             <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
-              <button type="button" onClick={() => router.push(`/dashboard/${branchIdFromUrl}`)} className="group flex items-center justify-center p-2 rounded-lg bg-slate-900 border border-slate-800/80 hover:bg-slate-850 hover:text-white transition-all">
-              <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
-            </button>
+                 <button
+                    type="button"
+                    onClick={() => {
+                        const query = params.toString();
+                        router.push(`/dashboard${query ? `?${query}` : ""}`);
+                    }}
+                    className="flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-white"
+                  >
+                    <ArrowLeft size={13} />  
+                </button>
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30"><Banknote size={18} /></span>
               Breaker Summary
             </h1>
