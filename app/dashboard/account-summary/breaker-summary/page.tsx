@@ -265,7 +265,7 @@ export default function BreakerSummaryPage() {
                         const query = params.toString();
                         router.push(`/dashboard${query ? `?${query}` : ""}`);
                     }}
-                    className="flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-white"
+                    className="group flex items-center justify-center p-2 rounded-lg bg-slate-900 border border-slate-800/80 hover:bg-slate-850 hover:text-white transition-all"
                   >
                     <ArrowLeft size={13} />  
                 </button>
