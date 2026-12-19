@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect, useMemo, useState, useCallback } from "react";
-import { Calendar, Wallet, CreditCard, Building2, Loader2, Search, Download, Phone, Car, Receipt, TrendingDown, Scale, Plus, Equal, User } from "lucide-react";
+import { Calendar, Wallet, CreditCard, Building2, Loader2, Search, Download,ArrowLeft, Phone, Car, Receipt, TrendingDown, Scale, Plus, Equal, User } from "lucide-react";
+import { useRouter,useSearchParams } from "next/navigation";
 
 const fmt = (n: number) => `LKR ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const numeric = (v: any) => Number(v ?? 0) || 0;
@@ -80,6 +81,9 @@ function DateInput({ value, onChange, className = "", iconSize = 14 }: { value: 
 }
 
 export default function DaySummaryPage() {
+  const router = useRouter();
+  const params = useSearchParams();
+
   const [date, setDate] = useState("all");
   const [branchFilter, setBranchFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -489,6 +493,16 @@ export default function DaySummaryPage() {
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
           <div>
+             <button
+                type="button"
+                onClick={() => {
+                  const query = params.toString();
+                  router.push(`/dashboard${query ? `?${query}` : ""}`);
+                }}
+                  className="group flex items-center justify-center p-2 rounded-lg bg-slate-900 border border-slate-800/80 hover:bg-slate-850 hover:text-white transition-all"
+              >
+                  <ArrowLeft size={13} />  
+              </button>
             <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"><Receipt size={18} /></span>
               Day Summary

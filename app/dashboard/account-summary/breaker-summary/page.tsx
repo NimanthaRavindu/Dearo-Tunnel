@@ -259,7 +259,7 @@ export default function BreakerSummaryPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
           <div>
             <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
-                 <button
+                <button
                     type="button"
                     onClick={() => {
                         const query = params.toString();
