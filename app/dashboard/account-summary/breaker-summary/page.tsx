@@ -1,6 +1,11 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
-import { Calendar, Fuel, Wallet, Receipt, Building2, Scale,Loader2, Search, Download, Users, Banknote, UserRound, ListChecks, Filter, X,} from "lucide-react";
+import React, { useEffect, useMemo, useState,use } from "react";
+import { Calendar,ArrowLeft,Fuel, Wallet, Receipt, Building2, Scale,Loader2, Search, Download, Users, Banknote, UserRound, ListChecks, Filter, X,} from "lucide-react";
+import { useRouter } from "next/navigation";
+
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
 
 const fmt = (n: number) => `LKR ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
 const qtyFmt = (n: number) => `${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cube`;
@@ -49,7 +54,11 @@ function DateInput({ value, onChange, className = "", iconSize = 14 }: { value: 
   );
 }
 
-export default function BreakerSummaryPage() {
+export default function BreakerSummaryPage({params}:PageProps) {
+  const router = useRouter();
+  const unwrappedParams = use(params);
+  const branchIdFromUrl = unwrappedParams?.id;
+
   const [date, setDate] = useState("all");
   const [branchFilter, setBranchFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -249,8 +258,11 @@ export default function BreakerSummaryPage() {
         input[type="date"]::-webkit-inner-spin-button { -webkit-appearance: none !important; display: none !important; }
         input[type="date"]::-webkit-calendar-picker-indicator { display: none !important; -webkit-appearance: none !important; opacity: 0 !important; visibility: hidden !important; color: transparent !important; background: transparent !important; }
       `}</style>
-      <div className="mx-auto max-w-6xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-6">       
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
+            <button type="button" onClick={() => router.push(`/dashboard/branches/${branchIdFromUrl}/add-expenses`)} className="group flex items-center justify-center p-2 rounded-lg bg-slate-900 border border-slate-800/80 hover:bg-slate-850 hover:text-white transition-all">
+              <ArrowLeft size={16} className="group-hover:-translate-x-0.5 transition-transform" />
+            </button>
           <div>
             <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30"><Banknote size={18} /></span>

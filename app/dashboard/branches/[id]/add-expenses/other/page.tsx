@@ -98,7 +98,7 @@ export default function AddOperationalExpensePage({ params }: PageProps) {
     const fetchBranchContext = async () => {
       setLoadingContext(true);
       try {
-        const res = await fetch(`/api/branch`);
+        const res = await fetch(`/api/branches`);
         if (res.ok) {
           const branches = await res.json();
           if (Array.isArray(branches)) {
