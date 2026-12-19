@@ -493,7 +493,8 @@ export default function DaySummaryPage() {
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-white/[0.06] pb-6">
           <div>
-             <button
+            <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
+              <button
                 type="button"
                 onClick={() => {
                   const query = params.toString();
@@ -503,7 +504,6 @@ export default function DaySummaryPage() {
               >
                   <ArrowLeft size={13} />  
               </button>
-            <h1 className="flex items-center gap-2 text-xl sm:text-2xl font-black tracking-wider uppercase">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"><Receipt size={18} /></span>
               Day Summary
             </h1>
