@@ -25,7 +25,7 @@ const fetchCreditsByBranch = async (branchId: string): Promise<any[]> => {
   } catch { return []; }
 };
 const fetchBranches = async (): Promise<any[]> => {
-  for (const u of [`/api/branch`, `/api/branches`]) {
+  for (const u of [`/api/branches`]) {
     try {
       const res = await fetch(u, { cache: "no-store" });
       if (!res.ok) continue;
