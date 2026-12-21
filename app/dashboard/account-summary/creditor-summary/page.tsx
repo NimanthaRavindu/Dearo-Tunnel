@@ -59,7 +59,6 @@ function DateInput({ value, onChange, className = "", iconSize = 14 }: { value: 
 
 export default function CreditorSummaryPage() {
   const [date, setDate] = useState("all");
-  // ✅ Branch filter 
   const [selectedBranches, setSelectedBranches] = useState<string[]>([]);
   const [branchSearch, setBranchSearch] = useState("");
   const [showBranchFilter, setShowBranchFilter] = useState(false);
@@ -102,17 +101,14 @@ export default function CreditorSummaryPage() {
         if (seen.has(k)) return; seen.add(k); all.push(r);
       });
       setCredits(all);
-      const foundIds = Array.from(new Set(all.map((r: any) => String(r._branchId))));
-      const finalBranches = foundIds.map(fid => branchList.find((b: any) => String(b.id) === fid) || { id: fid, branch_name: `Branch ${fid}` });
-      setBranches(finalBranches);
       
-      setSelectedBranches(finalBranches.map((b: any) => String(b.id)));
+      setBranches(branchList);
+      setSelectedBranches(branchList.map((b: any) => String(b.id)));
       setAllDates(Array.from(new Set(all.map((r: any) => r._created).filter(Boolean))).sort().reverse().slice(0, 30));
     } finally { setIsLoading(false); }
   }, []);
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  // ✅ Branch filter functions
   const toggleBranch = (id: string) => {
     setSelectedBranches(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
@@ -132,7 +128,6 @@ export default function CreditorSummaryPage() {
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [credits]);
 
-  // ✅ Branch Summary
   const branchSummary = useMemo(() => {
     const base = credits.filter((c: any) => {
       if (date !== "all" && c._created !== date) return false;
@@ -159,7 +154,6 @@ export default function CreditorSummaryPage() {
       if (getCreditStatus(c._promise).label === "Overdue") { cur.overdueCount += 1; cur.overdueTotal += numeric(c._credit); }
       map.set(String(c._branchId), cur);
     });
-  
     branches.forEach((b: any) => {
       if (!map.has(String(b.id))) map.set(String(b.id), { id: String(b.id), name: b.branch_name, count: 0, customers: new Set<string>(), totalCredit: 0, totalAmount: 0, totalPaid: 0, overdueCount: 0, overdueTotal: 0 });
     });
@@ -170,9 +164,8 @@ export default function CreditorSummaryPage() {
 
   const filtered = useMemo(() => credits.filter((c: any) => {
     if (date !== "all" && c._created !== date) return false;
-    // ✅ Branch filter 
     if (selectedBranches.length > 0 && !selectedBranches.includes(String(c._branchId))) return false;
-    if (selectedBranches.length === 0) return false; // clear karoth mokuth pennanne na
+    if (selectedBranches.length === 0) return false;
     if (creditorFilter !== "all" && c._creditorKey !== creditorFilter) return false;
     if (c._credit <= 0) return false;
     if (statusFilter === "overdue" && getCreditStatus(c._promise).label !== "Overdue") return false;
@@ -233,8 +226,6 @@ export default function CreditorSummaryPage() {
             <select value={date} onChange={e => setDate(e.target.value)} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-200 ring-1 ring-white/10 focus:outline-none"><option value="all">All Dates</option>{allDates.map(d => <option key={d} value={d}>{d}</option>)}</select>
             <DateInput value={date === "all" ? "" : date} onChange={e => setDate(e.target.value || "all")} className="rounded-xl bg-slate-950 px-3 py-2.5 text-slate-100 ring-1 ring-white/10 focus:outline-none focus:ring-amber-500/50" />
           </div>
-
-          {/* ✅ Branch Multi Filter Button */}
           <div className="relative">
             <button onClick={() => setShowBranchFilter(v => !v)} className={`flex items-center gap-2 rounded-xl px-3 py-2.5 ring-1 focus:outline-none ${hasBranchFilter ? "bg-amber-500/10 ring-amber-500/40 text-amber-300" : "bg-slate-950 ring-white/10 text-slate-200"}`}>
               <Building2 size={14} className="text-slate-400" />
@@ -264,7 +255,6 @@ export default function CreditorSummaryPage() {
               </div>
             )}
           </div>
-
           <div className="flex items-center gap-2"><Users size={14} className="text-amber-400" />
             <select value={creditorFilter} onChange={e => setCreditorFilter(e.target.value)} className="rounded-xl bg-slate-500/10 px-3 py-2.5 text-slate-200 ring-1 ring-amber-500/30 focus:outline-none">
               <option value="all" className="bg-slate-950">All Creditors ({creditorList.length})</option>
@@ -280,7 +270,6 @@ export default function CreditorSummaryPage() {
           {(creditorFilter !== "all" || statusFilter !== "all" || date !== "all" || hasBranchFilter || search) && <button onClick={clearFilters} className="rounded-xl bg-slate-800 px-3 py-2.5 font-bold hover:bg-slate-700">Clear Filters</button>}
         </div>
 
-        {/* ✅ Selected Branches Chips */}
         {hasBranchFilter && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-slate-400">Selected Branches:</span>
@@ -326,7 +315,6 @@ export default function CreditorSummaryPage() {
               </div>
             </div>
 
-            {/* ✅ BRANCH TABLE*/}
             <div className="rounded-2xl border border-white/[0.06] bg-[#0B1226] p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -338,12 +326,10 @@ export default function CreditorSummaryPage() {
                   <button onClick={clearAllBranches} className="rounded-lg bg-slate-800 px-3 py-1.5 text-[11px] font-bold">Clear All</button>
                 </div>
               </div>
-
               <div className="relative mt-3 max-w-[300px]">
                 <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input value={branchSearch} onChange={e => setBranchSearch(e.target.value)} placeholder="Filter branch in table..." className="w-full rounded-xl bg-slate-950 py-2 pl-7 pr-3 ring-1 ring-white/10 focus:outline-none focus:ring-amber-500/50" />
               </div>
-
               <div className="overflow-x-auto mt-3 rounded-xl border border-white/[0.06]">
                 <table className="w-full text-left border-collapse min-w-[800px]">
                   <thead><tr className="border-b border-white/[0.06] bg-slate-900/60 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
